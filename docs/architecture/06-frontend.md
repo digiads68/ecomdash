@@ -42,11 +42,11 @@ QUẢN TRỊ DIGIADS       (chỉ Super admin / Admin)
   Uỷ quyền chưa gán    /admin/pool
   Nhân viên            /admin/staff
   Business Center      /admin/agency
-Ngoài khung: /login · /invite/[token] · /onboarding
+Ngoài khung: /login ("Đăng nhập bằng Digiads ID") · /onboarding
 ```
 Ngôn từ: phần mềm là **Dashboard**, không gọi "lãi lỗ"; tên chỉ số ("Lãi ròng", "ROAS thực"…) giữ nguyên.
 
-Topbar: ô chọn shop (nhóm theo khách cho nhân viên DigiAds; chọn shop = chọn tổ chức cho các trang theo tổ chức) · khoảng thời gian · **mốc đồng bộ chung** "Số liệu đến HH:mm (shop + QC)" hoặc nhãn vàng "Quảng cáo trễ N phút" (`GET /sync/watermark`) · chuông cảnh báo · menu tài khoản (vai trò, Tài khoản & mật khẩu, Đăng xuất).
+Topbar: ô chọn shop (nhóm theo khách cho nhân viên DigiAds; chọn shop = chọn tổ chức cho các trang theo tổ chức) · khoảng thời gian · **mốc đồng bộ chung** "Số liệu đến HH:mm (shop + QC)" hoặc nhãn vàng "Quảng cáo trễ N phút" (`GET /sync/watermark`) · chuông cảnh báo · menu tài khoản (vai trò, Tài khoản, Đổi workspace, Quản lý tài khoản Digiads ID, Đăng xuất toàn hệ).
 Chế độ chỉ đọc (Mod, Thành viên): trang Chi phí, Kết nối, Cảnh báo, Báo cáo ẩn/khoá nút sửa và hiện "Chế độ chỉ xem". Tổ chức chưa gắn đủ Shop + Ads → thẻ "Hoàn tất kết nối" thay cho trang dữ liệu (`12` §3.1).
 DemoBanner vàng khi `NEXT_PUBLIC_DEMO_MODE=true`: "Chế độ demo — dữ liệu giả lập từ mock TikTok API".
 

@@ -13,15 +13,16 @@
 
 Phiên cookie `ecomdash_session` (hoặc `Authorization: Bearer`) do API cấp; `AuthGuard` gắn `req.user`, `req.access` (quyền, `12-accounts-and-access.md` §2, §6). Route không có phiên → 401.
 
-`GET /api/me` → `MeDto { user: {id, name, email, hasPassword, tiktokLinked}, platformRole, organizations: [{id, name, role, canEdit, status: OrgLinkStatus}], demo }`.
+`GET /api/me` → `MeDto { user: {id, name, email, avatarUrl}, platformRole, organizations: [{id, name, role, canEdit, status: OrgLinkStatus, plan: OrgPlanDto, personal}], currentOrganizationId, accountUrl, demo }`. Chi tiết: `12` §6.
 
 | Route | Mô tả |
 |---|---|
-| `POST /auth/login` `{email, password}` | đặt cookie, trả `MeDto`; sai 5 lần / 15' → 401 khoá tạm |
-| `POST /auth/logout`, `POST /auth/sessions/revoke-others` | |
-| `GET /auth/tiktok/start` | redirect trang uỷ quyền TikTok Shop (`state intent=login`) |
-| `POST /auth/password` `{email?, currentPassword?, newPassword}` | đặt/đổi email + mật khẩu |
-| `GET /auth/invitations/:token`, `POST /auth/invitations/accept` `{token, name?, password}` | lời mời |
+| `GET /auth/digiads/start[?returnTo&prompt&login_hint]` | chuyển tới Digiads ID `/authorize` (PKCE S256) |
+| `GET /auth/digiads/callback` | đổi code, verify token, đồng bộ user/workspace/gói, đặt cookie phiên |
+| `POST /auth/logout` | xoá phiên, trả `{ logoutUrl }` (đăng xuất Digiads ID) |
+| `POST /auth/digiads/backchannel-logout` `logout_token` | Back-Channel Logout từ Digiads ID |
+| `POST /webhooks/digiads` | Standard Webhooks từ Digiads ID (user.*, org.*, entitlements.updated) |
+| `POST /auth/sessions/revoke-others` | |
 | `GET /auth/demo-accounts` | chỉ khi `DEMO_MODE=true` |
 
 Tham số phạm vi: route theo shop nhận `shopId` (ngoài phạm vi → 404, chỉ xem mà sửa → 403); route theo tổ chức (kết nối, cảnh báo, báo cáo, đồng bộ, billing) nhận `orgId` (query), bỏ trống = tổ chức duy nhất của người dùng.
@@ -155,11 +156,11 @@ Giữ route v1 (đổi tên metric theo 04 §7):
 - `GET /export?type=orders|products|campaigns|settlements&shopId&from&to&format=csv|xlsx`
 
 ## 11. Thành viên, quản trị DigiAds, billing
-- Thành viên (OWNER/ADMIN tổ chức hoặc quản trị DigiAds): `GET /orgs/:orgId/members` → `MembersDto`; `POST /orgs/:orgId/members/invitations` `{email, role: ADMIN|MEMBER, shopIds}`;
-  `DELETE /orgs/:orgId/members/invitations/:id`; `PATCH /orgs/:orgId/members/:userId` `{role?, shopIds?}`; `DELETE /orgs/:orgId/members/:userId`.
-- Quản trị (SUPER_ADMIN/ADMIN, Mod → 403): `GET|POST /admin/orgs`, `GET /admin/orgs/:id` → `AdminOrgDetailDto` (kèm AuditLog), `GET /admin/orgs/:id/connect-links`,
+- Thành viên (OWNER/ADMIN tổ chức hoặc quản trị DigiAds): `GET /orgs/:orgId/members` → `MembersDto` (kèm `manageUrl` sang Digiads ID);
+  `PATCH /orgs/:orgId/members/:userId` `{shopIds}`. Mời/vai trò/xoá thành viên làm ở Digiads ID.
+- Quản trị (SUPER_ADMIN/ADMIN, Mod → 403): `GET|POST /admin/orgs` (`{name, ownerEmail}` → chờ chủ đăng nhập Digiads ID), `PATCH /admin/orgs/:id {ownerEmail}`, `GET /admin/orgs/:id` → `AdminOrgDetailDto` (kèm AuditLog), `GET /admin/orgs/:id/connect-links`,
   `GET /admin/pool` → `PoolDto`, `POST /admin/orgs/:id/assign-seller {sellerAuthorizationId}`, `POST /admin/orgs/:id/assign-advertiser {advertiserId}`,
-  `POST /admin/unassign {type: SELLER|ADVERTISER, id}`, `GET /admin/agency`, `POST /admin/agency/authorize-url`, `GET|POST /admin/staff`, `PATCH /admin/staff/:id {platformRole?, status?, shopIds?}`.
+  `POST /admin/unassign {type: SELLER|ADVERTISER, id}`, `GET /admin/agency`, `POST /admin/agency/authorize-url`, `GET|POST /admin/staff` (`{email, platformRole}` — email Digiads ID), `PATCH /admin/staff/:id {platformRole?, status?, shopIds?}`.
 - Kết nối bổ sung: `POST /connections/orgs/:orgId/ads-mode {mode: TIKTOK|NONE}`, `POST /connections/orgs/:orgId/onboarded`; `GET /sync/watermark?orgId` → `SyncWatermarkDto`;
   `POST /sync/run {scopeType: ORG|SHOP|ADVERTISER, scopeId, resource?}`.
-- Billing: `/billing/*?orgId` (sửa: quyền sửa tổ chức).
+- Gói/thanh toán: không còn `/billing/*` — gói đến từ entitlement Digiads ID (`12` §6).

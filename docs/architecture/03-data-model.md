@@ -64,7 +64,7 @@ model Organization {
 
 model User {
   id          String   @id @default(cuid())
-  // (bỏ clerkUserId — xem 12 §7: tiktokOpenId, platformRole, passwordHash)
+  // (bỏ clerkUserId — xem 12 §7: digiadsSub, platformRole)
   email       String   @unique
   name        String?
   avatarUrl   String?

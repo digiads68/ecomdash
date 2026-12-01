@@ -25,7 +25,7 @@ Needs Node ≥ 20, pnpm 9, PostgreSQL ≥ 14 and Redis ≥ 6 (or Docker).
 ```bash
 pnpm install
 pnpm demo            # migrates, seeds, builds, starts mock + api + web, connects demo shop & ads, enters sample costs
-# open http://localhost:3000 — demo accounts (password demo12345): admin@digiads.vn, mod@digiads.vn, owner@hoasen.vn, nhanvien@hoasen.vn
+# open http://localhost:3000 → "Đăng nhập bằng Digiads ID" → pick a demo account on the mock Digiads ID page (admin@digiads.vn, mod@digiads.vn, owner@hoasen.vn, nhanvien@hoasen.vn, owner@thoitrangmay.vn, owner@dochoibin.vn)
 ```
 
 With Docker: `cp .env.example .env && docker compose --profile demo up --build`.
@@ -36,16 +36,17 @@ Check the machine first: `pnpm doctor`. Reset demo data: `pnpm demo:reset`. Acce
 ```bash
 pnpm --filter @ecomdash/shared test        # P&L math (outcomes, economics, waterfall invariants, ROAS)
 pnpm --filter @ecomdash/tiktok-client test # signing, refresh, backoff, report chunking
-pnpm --filter @ecomdash/mock-tiktok test   # contract tests: real clients against the mock
-pnpm --filter @ecomdash/api test           # access matrix, mappers
+pnpm --filter @ecomdash/mock-tiktok test   # contract tests: real clients against the mock (+ mock Digiads ID)
+pnpm --filter @ecomdash/api test           # access matrix, mappers, Digiads ID mapping/webhook signature
 ```
 
 ## Key rules (see docs for detail)
 
 - Two tiers: DigiAds platform roles (`User.platformRole`: SUPER_ADMIN/ADMIN see every shop, MOD only granted shops) and client org roles (OWNER/ADMIN all org shops, MEMBER granted shops via `ShopAccess`). All checks go through the pure functions in `apps/api/src/access/access.ts` (keep `access.spec.ts` green).
 - Shop routes use `getShopForUser(access, shopId, "view"|"edit")` (out of scope → 404, read-only → 403); org routes use `resolveOrgId(access, orgId, mode)`; controllers take `@Acc() access: Access`. Never query by a raw org id from the request without these.
-- Sessions: httpOnly cookie `ecomdash_session` issued by the API (scrypt passwords, Redis login rate limit); web fetches with `credentials: "include"`. `DEMO_MODE=true` only for demo (fallback secrets, demo accounts on /login).
-- Clients sign in with TikTok Shop and must link TikTok Shop **and** TikTok Ads (or set `adsMode=NONE`); unassigned authorizations (App Store, DigiAds Business Center) live with `organizationId = null` until an admin assigns them; every link/unlink writes `AuditLog`.
+- Sign-in is **Digiads ID** only (shared DigiAds OpenID Provider, `account.digiads.vn`; `apps/api/src/digiads/`, docs 12 §6): users keyed by `sub` (`User.digiadsSub`), client organisations by Digiads ID workspace (`Organization.digiadsOrgId`, `usr_…` = personal), workspace roles owner/admin/(billing|member) → OWNER/ADMIN/MEMBER, plan from the `ecomdash` entitlement. Members, invitations and roles are managed in Digiads ID; EcomDash only keeps staff roles and shop grants. Webhooks + back-channel logout keep it in sync. No EcomDash passwords. Dev/demo use the mock Digiads ID in `apps/mock-tiktok/src/digiads.ts`.
+- Sessions: httpOnly cookie `ecomdash_session` issued by the API after the Digiads ID callback; web fetches with `credentials: "include"`. `DEMO_MODE=true` only for demo (fallback secrets, demo shortcuts on /login).
+- Clients sign in with Digiads ID and must link TikTok Shop **and** TikTok Ads (or set `adsMode=NONE`); unassigned authorizations (App Store, DigiAds Business Center) live with `organizationId = null` until an admin assigns them; every link/unlink writes `AuditLog`.
 - Ad spend comes only from the Marketing API. Shop-side ad data (`gmvMaxAdFee`, `GMV_PAYMENT_FOR_ADS`, GMV Max revenue share) is for cross-checking and must never be added to costs.
 - Money from TikTok arrives as strings → `Decimal(18,2)`; never sum floats in SQL for money columns you store.
 - Periods group orders by **order date** in `Asia/Ho_Chi_Minh`; ads by spend date.

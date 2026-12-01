@@ -129,3 +129,14 @@ Playwright (Chromium có sẵn tại `/opt/pw-browsers`): mở từng trang, ch�
 - Web: `/login`, `/invite`, `/onboarding`, `/admin/*`, Thành viên, Tài khoản, chế độ chỉ đọc, mốc đồng bộ chung, đổi tên Dashboard.
 
 **Xong khi:** `pnpm demo` từ DB trống dựng đủ 3 khách; `pnpm check:access` đạt hết; test (`access.spec`, mappers, contract mock) xanh; Playwright đăng nhập từng vai trò không lỗi console, không tràn ngang.
+
+> WP12 về đăng nhập đã được thay bởi WP13 (mật khẩu, đăng nhập TikTok Shop, lời mời, `/invite` đã gỡ).
+
+## WP13 — Đăng nhập bằng Digiads ID (`12-accounts-and-access.md` §6)
+- Migration `20261201000000_digiads_id`; `apps/api/src/digiads/` (client OIDC, đồng bộ user/workspace/gói, mapping + chữ ký webhook có test).
+- Route start/callback/logout/back-channel/webhook; gỡ mật khẩu, đăng nhập TikTok Shop, lời mời, Stripe.
+- Digiads ID giả trong mock-tiktok (+ contract test); demo-connect và check-access đăng nhập qua Digiads ID.
+- Web: một nút "Đăng nhập bằng Digiads ID", đổi workspace, trang Tài khoản/Thành viên theo Digiads ID.
+- Phiếu đăng ký client: `docs/digiads-id-registration.md`.
+
+**Xong khi:** `pnpm demo` từ DB trống dựng đủ 3 khách qua Digiads ID giả; `pnpm check:access` đạt hết (gồm gắn workspace, entitlement, webhook, back-channel, đăng xuất); test xanh; Playwright từng vai trò không lỗi.

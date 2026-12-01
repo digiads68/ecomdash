@@ -20,9 +20,11 @@
 
 ## 2. Cấu hình
 - [ ] `DEMO_MODE=false`, `NEXT_PUBLIC_DEMO_MODE=false`; đặt `ENCRYPTION_KEY`, `STATE_JWT_SECRET`, `PII_SALT` thật.
-- [ ] Seed Super admin đầu tiên: `SEED_ADMIN_EMAIL` + `SEED_ADMIN_PASSWORD` (≥ 8 ký tự) → `pnpm db:seed`; đăng nhập đổi mật khẩu, mời Admin/Mod ở `/admin/staff`.
+- [ ] Đăng ký client EcomDash với Digiads ID (`docs/digiads-id-registration.md`): redirect, back-channel, webhook, product `ecomdash` + các gói; đặt `DIGIADS_*` (issuer `https://account.digiads.vn`).
+- [ ] Seed Super admin đầu tiên: `SEED_ADMIN_EMAIL` = email Digiads ID → `pnpm db:seed`; người đó đăng nhập bằng Digiads ID rồi thêm Admin/Mod ở `/admin/staff`.
+- [ ] Kiểm checklist A9 của Digiads ID: sửa `state` bị từ chối, code dùng lại bị từ chối, back-channel logout, `user.deleted` ẩn danh dữ liệu, webhook sai chữ ký → 4xx.
 - [ ] Web và API **cùng site** để cookie phiên `ecomdash_session` đi kèm (ví dụ proxy `/api` qua domain web, hoặc `app.` + `api.` cùng domain gốc), `APP_URL` https → cookie Secure.
-- [ ] SendGrid cấu hình để gửi thư mời thành viên / nhân viên.
+- [ ] (Không còn thư mời riêng của EcomDash — mời thành viên làm ở Digiads ID.) SendGrid chỉ dùng cho cảnh báo/báo cáo.
 - [ ] Kết nối Business Center DigiAds ở `/admin/agency`; xác nhận thấy tài khoản khách đã chia sẻ.
 - [ ] Đổi `TIKTOK_*_BASE_URL` về host thật (giá trị trong `01`/`02`).
 - [ ] `ENCRYPTION_KEY`, `STATE_JWT_SECRET`, `PII_SALT` sinh mới (32 byte ngẫu nhiên). **Không đổi `PII_SALT` sau khi có dữ liệu** (sẽ vỡ thống kê khách quay lại).

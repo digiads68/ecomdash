@@ -110,3 +110,15 @@ apps/mock-tiktok/
   Hoa Sen Beauty trả 40% chi tiêu GMV Max tuần trước bằng số dư: mỗi statement có một dòng `GMV_PAYMENT_FOR_ADS`.
 - Analytics phục vụ cả 202405 và 202509 (`gmv_breakdowns`).
 - `MOCK_ADS_DELAY_MIN`: Ads API chỉ thấy dữ liệu tới `now − N phút` (thử cảnh báo QC trễ).
+
+## 7. Digiads ID giả (`src/digiads.ts`)
+
+OpenID Provider giả của Digiads ID cho dev/demo/test, cùng hợp đồng với bản thật (Digiads ID `docs/integration.md`): issuer `http://localhost:4010/digiads`
+(`MOCK_DIGIADS_ISSUER`), client `ecomdash-dev` / `ecomdash-dev-secret`, khoá ký ES256 sinh khi khởi động.
+- `/.well-known/openid-configuration`, `/jwks.json`, `/authorize` (bắt buộc PKCE S256, redirect URI khớp chính xác; trang chọn tài khoản + workspace,
+  `mock_user`/`mock_org` để duyệt ngay), `/token` (`authorization_code` một lần, kiểm `code_verifier`; `client_credentials`), `/logout` (+ back-channel theo `sid`),
+  `/v1/entitlements`.
+- ID token: `sub`, `email`, `email_verified`, `name`, `sid`, `nonce`, `org_id`, `org_role`, `org_name`. Access token (`typ=at+jwt`): `scope`, `org_*`, `ent` của product `ecomdash`.
+- Dev helper: `POST /__mock/digiads/plan {subject, plan, status, days?}` (đổi gói + webhook `entitlements.updated`), `POST /__mock/digiads/event {type, data}`
+  (webhook bất kỳ, ví dụ `org.member_removed`), `POST /__mock/digiads/suspend {sub}` (back-channel logout theo `sub`), `GET /__mock/digiads/users`.
+- Webhook ký Standard Webhooks bằng `DIGIADS_WEBHOOK_SECRET`, gửi tới `MOCK_DIGIADS_WEBHOOK_URL` (mặc định API `:4000`).

@@ -54,9 +54,14 @@ ENCRYPTION_KEY=ZGVtby1rZXktMzItYnl0ZXMtZm9yLWVjb21kYXNoISE=
 STATE_JWT_SECRET=demo-state-secret
 PII_SALT=demo-pii-salt
 
-# Tài khoản DigiAds đầu tiên (seed). Production: bắt buộc SEED_ADMIN_PASSWORD
+# Email Digiads ID của Super admin DigiAds đầu tiên (seed; production: bắt buộc)
 SEED_ADMIN_EMAIL=admin@digiads.vn
-SEED_ADMIN_PASSWORD=
+
+# Digiads ID — đăng nhập dùng chung (docs/architecture/12 §6). Demo: Digiads ID giả trong mock-tiktok
+DIGIADS_ISSUER=http://localhost:4010/digiads
+DIGIADS_CLIENT_ID=ecomdash-dev
+DIGIADS_CLIENT_SECRET=ecomdash-dev-secret
+DIGIADS_WEBHOOK_SECRET=whsec_ZWNvbWRhc2gtZGV2LXdlYmhvb2stc2VjcmV0
 SESSION_DAYS=30
 
 # Mock: cho Ads API trễ N phút để thử cảnh báo "Quảng cáo trễ"
@@ -79,20 +84,27 @@ pnpm demo
 `scripts/demo.sh` làm lần lượt:
 1. Kiểm Postgres ở `DATABASE_URL` (`pg_isready`). Không chạy → thử `pg_ctlcluster <ver> main start` hoặc `pg_ctl` trong thư mục dữ liệu riêng `.local/pg`; tạo role/database `ecomdash` nếu thiếu.
 2. Kiểm Redis (`redis-cli ping`); không chạy → `redis-server --daemonize yes --dir .local/redis`.
-3. `pnpm --filter @ecomdash/database db:migrate` rồi `db:seed` (tạo `admin@digiads.vn` Super admin và `mod@digiads.vn` Mod, mật khẩu `demo12345`).
+3. `pnpm --filter @ecomdash/database db:migrate` rồi `db:seed` (`admin@digiads.vn` Super admin và `mod@digiads.vn` Mod — email chờ đăng nhập Digiads ID).
 4. Chạy song song (`concurrently`): mock (4010), api (4000), web (3000).
 5. Chờ api sẵn sàng (`/api/health`), gọi `pnpm demo:connect` — dựng 3 khách qua đúng các endpoint thật (`12` §8): Hoa Sen tự đăng nhập TikTok + gắn Ads + mời nhân viên;
    Thời Trang Mây uỷ quyền từ App Store rồi được admin gắn thay (shop + tài khoản QC qua BC DigiAds); Đồ Chơi Bin chỉ gắn Shop. Giao 2 shop cho Mod. Chờ backfill, nhập giá vốn mẫu.
 6. In danh sách tài khoản và "Mở http://localhost:3000".
 
-### Tài khoản demo (mật khẩu chung `demo12345`)
-| Email | Vai trò | Thấy |
-|---|---|---|
-| `admin@digiads.vn` | Super admin DigiAds | 3 khách, 4 shop, trang Quản trị |
-| `mod@digiads.vn` | Mod DigiAds | Hoa Sen Beauty + Thời Trang Mây, chỉ xem |
-| `owner@hoasen.vn` | Chủ Hoa Sen | 2 shop Hoa Sen, sửa được |
-| `nhanvien@hoasen.vn` | Thành viên Hoa Sen | 1 shop, chỉ xem |
-| "Đăng nhập bằng TikTok Shop" → chọn Đồ Chơi Bin | Chủ Đồ Chơi Bin | thẻ "Hoàn tất kết nối" → onboarding |
+### Tài khoản demo (đăng nhập qua Digiads ID giả lập ở `http://localhost:4010/digiads`)
+Bấm "Đăng nhập bằng Digiads ID" (hoặc một tài khoản demo), trang Digiads ID giả hiện danh sách tài khoản + workspace để chọn.
+
+| Email | Chọn | Vai trò | Thấy |
+|---|---|---|---|
+| `admin@digiads.vn` | Cá nhân | Super admin DigiAds | 3 khách, 4 shop, trang Quản trị |
+| `mod@digiads.vn` | Cá nhân | Mod DigiAds | Hoa Sen Beauty + Thời Trang Mây, chỉ xem |
+| `owner@hoasen.vn` | Mỹ Phẩm Hoa Sen | Chủ workspace (gói Pro) | 2 shop Hoa Sen, sửa được |
+| `nhanvien@hoasen.vn` | Mỹ Phẩm Hoa Sen | Thành viên | 1 shop, chỉ xem |
+| `owner@thoitrangmay.vn` | Thời Trang Mây | Chủ (khách do DigiAds gắn thay, dùng thử Pro) | 1 shop |
+| `owner@dochoibin.vn` | Đồ Chơi Bin | Chủ (gói Free) | thẻ "Hoàn tất kết nối" → onboarding |
+
+Muốn dùng Digiads ID thật chạy local (repo Digiads ID, `pnpm dev:id` ở cổng 8787): tạo client `ecomdash-dev` bằng Admin API của nó
+(redirect `http://localhost:4000/api/auth/digiads/callback`, post-logout `http://localhost:3000/login`, back-channel `http://localhost:4000/api/auth/digiads/backchannel-logout`,
+webhook `http://localhost:4000/api/webhooks/digiads`, gắn vào product `ecomdash`), rồi đặt `DIGIADS_ISSUER=http://localhost:8787` và secret tương ứng trong `.env`.
 
 Kiểm tra ma trận quyền sau khi demo chạy: `pnpm check:access`.
 
@@ -119,6 +131,7 @@ docker compose --profile demo up --build
 | `pnpm test` | Jest mọi package (tiktok-client, api, mock) |
 | `pnpm typecheck` | `tsc --noEmit` mọi package |
 | `curl -X POST localhost:4010/__mock/tick` | sinh ngay một lô đơn mới |
+| `curl -X POST localhost:4010/__mock/digiads/plan -d '{"subject":"org_dochoibin","plan":"ecomdash-pro","status":"trialing","days":14}' -H 'content-type: application/json'` | đổi gói ở Digiads ID giả → webhook `entitlements.updated` |
 | `pnpm check:access` | kiểm ma trận quyền + gắn thay khách + mốc đồng bộ chung qua API thật |
 | `pnpm doctor` | kiểm Node/pnpm, Postgres, Redis, cổng 3000/4000/4010 |
 
