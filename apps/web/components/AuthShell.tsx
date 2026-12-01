@@ -1,4 +1,4 @@
-/** Centered card used by /login, /invite and /onboarding. */
+/** Centered card used by /login and /onboarding. */
 export function AuthShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="grid min-h-screen place-items-center bg-gray-50 px-4 py-10">

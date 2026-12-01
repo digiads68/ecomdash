@@ -84,7 +84,7 @@ export function useCurrentShop(): ShopDto | undefined {
 export function useCurrentOrgId(): string | undefined {
   const shop = useCurrentShop();
   const me = useMe();
-  return shop?.organizationId ?? (me.data?.organizations.length === 1 ? me.data.organizations[0].id : undefined);
+  return shop?.organizationId ?? me.data?.currentOrganizationId ?? (me.data?.organizations.length === 1 ? me.data.organizations[0].id : undefined);
 }
 
 export const isPlatformManager = (me?: MeDto) => me?.platformRole === "SUPER_ADMIN" || me?.platformRole === "ADMIN";
@@ -97,7 +97,17 @@ export function useCanEdit(): boolean {
   return !!me.data?.organizations.find((o) => o.id === orgId)?.canEdit;
 }
 
+/** Ends the EcomDash session, then the Digiads ID session (single sign-out), which returns to /login. */
 export async function logout() {
-  await apiFetch("/auth/logout", { method: "POST" }).catch(() => null);
-  window.location.href = "/login";
+  const r = await apiFetch<{ logoutUrl: string | null }>("/auth/logout", { method: "POST" }).catch(() => null);
+  window.location.href = r?.logoutUrl ?? "/login?notice=logged_out";
+}
+
+/** Digiads ID sign-in start; `prompt=select_account` shows the workspace picker again ("Đổi workspace"). */
+export function digiadsLoginUrl(p: { returnTo?: string; prompt?: "select_account" | "login"; loginHint?: string } = {}) {
+  const q = new URLSearchParams();
+  if (p.returnTo) q.set("returnTo", p.returnTo);
+  if (p.prompt) q.set("prompt", p.prompt);
+  if (p.loginHint) q.set("login_hint", p.loginHint);
+  return `${API_URL}/api/auth/digiads/start${q.size ? `?${q}` : ""}`;
 }

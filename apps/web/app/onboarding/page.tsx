@@ -12,19 +12,18 @@ const RES: Record<string, string> = { orders: "Đơn hàng", products: "Sản ph
 
 /**
  * Client onboarding (12 §3.1): 1) TikTok Shop  2) TikTok Ads — both required (or "I don't run TikTok ads")
- * 3) optional email + password. The first sync runs in the background meanwhile.
+ * 3) workspace & plan (from Digiads ID). The first sync runs in the background meanwhile.
  */
 function OnboardingInner() {
   const params = useSearchParams();
   const router = useRouter();
   const qc = useQueryClient();
   const me = useMe();
-  const org = me.data?.organizations.find((o) => o.role === "OWNER" || o.role === "ADMIN") ?? me.data?.organizations[0];
+  const editable = me.data?.organizations.filter((o) => o.role === "OWNER" || o.role === "ADMIN") ?? [];
+  const org = editable.find((o) => o.id === me.data?.currentOrganizationId) ?? editable[0] ?? me.data?.organizations[0];
   const [conn, setConn] = useState<ConnectionsDto | null>(null);
   const [sync, setSync] = useState<SyncStateDto[]>([]);
   const [step, setStep] = useState(0);
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
   const [msg, setMsg] = useState<{ tone: "red" | "green"; text: string } | null>(params.get("error") ? { tone: "red", text: params.get("error")! } : null);
 
   const load = async () => {
@@ -66,7 +65,6 @@ function OnboardingInner() {
     e?.preventDefault();
     setMsg(null);
     try {
-      if (password) await apiFetch("/auth/password", { method: "POST", body: JSON.stringify({ email: email || undefined, newPassword: password }) });
       await apiFetch(`/connections/orgs/${org.id}/onboarded`, { method: "POST" });
       await qc.invalidateQueries();
       router.replace("/dashboard");
@@ -76,7 +74,7 @@ function OnboardingInner() {
   };
   const allShops = conn.sellerAuthorizations.flatMap((a) => a.shops);
   const advertisers = conn.adsAuthorizations.flatMap((a) => a.advertisers).filter((v, i, arr) => arr.findIndex((x) => x.id === v.id) === i);
-  const steps = ["TikTok Shop", "TikTok Ads", "Tài khoản"];
+  const steps = ["TikTok Shop", "TikTok Ads", "Workspace & gói"];
 
   return (
     <Shell wide>
@@ -134,14 +132,16 @@ function OnboardingInner() {
         )}
         {step === 2 && (
           <form onSubmit={finish} className="grid gap-3">
-            <h2 className="font-semibold">Bước 3 · Tài khoản <span className="text-xs font-normal text-gray-500">(tuỳ chọn)</span></h2>
-            {me.data?.user.hasPassword ? <p className="text-sm text-gray-500">Bạn đã có mật khẩu đăng nhập ({me.data.user.email}).</p> : (
-              <>
-                <p className="text-sm text-gray-500">Đặt email + mật khẩu để đăng nhập không cần TikTok (ví dụ trên máy tính khác). Có thể bỏ qua.</p>
-                <input type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} className="rounded-lg border border-gray-200 px-3 py-2 text-sm" />
-                <input type="password" placeholder="Mật khẩu (ít nhất 8 ký tự)" value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} className="rounded-lg border border-gray-200 px-3 py-2 text-sm" />
-              </>
-            )}
+            <h2 className="font-semibold">Bước 3 · Workspace & gói <span className="text-xs font-normal text-gray-500">(Digiads ID)</span></h2>
+            <dl className="grid grid-cols-[130px_1fr] gap-y-1.5 rounded-lg bg-gray-50 px-3 py-2 text-sm">
+              <dt className="text-gray-500">Workspace</dt><dd>{org.name}{org.personal && <span className="text-gray-400"> (cá nhân)</span>}</dd>
+              <dt className="text-gray-500">Gói EcomDash</dt><dd>{org.plan.entPlan ?? "Miễn phí"} · tối đa {org.plan.maxShops ?? "∞"} shop</dd>
+              <dt className="text-gray-500">Đăng nhập</dt><dd>{me.data?.user.email} (Digiads ID)</dd>
+            </dl>
+            <p className="text-sm text-gray-500">
+              Mời nhân viên, đổi gói hay thêm passkey làm ở <a className="text-primary-600 underline" href={me.data?.accountUrl} target="_blank" rel="noreferrer">tài khoản Digiads ID ↗</a>.
+              Nhân viên trong workspace sẽ thấy shop bạn giao ở Cài đặt → Thành viên.
+            </p>
             <p className="text-sm text-gray-500">Giá vốn từng SKU nhập ở <b>Cài đặt → Chi phí</b> sau khi đồng bộ xong sản phẩm.</p>
             <button disabled={!shopDone || !adsDone} className="justify-self-start rounded-lg bg-primary-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Vào Dashboard</button>
             {(!shopDone || !adsDone) && <p className="text-xs text-amber-700">Cần hoàn tất bước 1 và 2 trước.</p>}

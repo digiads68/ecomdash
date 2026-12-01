@@ -10,7 +10,7 @@ import { apiFetch, useApi } from "@/lib/api";
 import { formatDateTime, formatVNDCompact } from "@/lib/format";
 
 const ACTION: Record<string, string> = {
-  "org.created": "Tạo khách hàng", "shop.connected": "Gắn TikTok Shop", "shop.reauthorized": "Uỷ quyền lại TikTok Shop", "shop.assigned": "DigiAds gắn shop",
+  "org.created": "Tạo khách hàng", "org.bound": "Gắn workspace Digiads ID", "org.owner_email": "Đổi email chủ chờ đăng nhập", "member.shops": "Giao shop cho thành viên", "user.deleted": "Người dùng xoá tài khoản", "shop.connected": "Gắn TikTok Shop", "shop.reauthorized": "Uỷ quyền lại TikTok Shop", "shop.assigned": "DigiAds gắn shop",
   "shop.unassigned": "Gỡ shop về kho", "ads.connected": "Gắn TikTok Ads", "ads.assigned": "DigiAds gắn tài khoản QC", "ads.unassigned": "Gỡ tài khoản QC về kho",
   "member.invited": "Mời thành viên", "member.updated": "Đổi quyền thành viên", "member.removed": "Xoá thành viên",
 };
@@ -40,7 +40,7 @@ export default function ClientDetailPage({ params }: { params: { id: string } })
 
   return (
     <>
-      <PageHeader title={o.name} subtitle={<><Link href="/admin/clients" className="text-primary-600 hover:underline">Khách hàng</Link> · tạo {formatDateTime(o.createdAt)} · chủ: {o.owner ?? "chưa có"} · doanh thu thực 30 ngày {formatVNDCompact(o.realizedRevenue30d)}</>} />
+      <PageHeader title={o.name} subtitle={<><Link href="/admin/clients" className="text-primary-600 hover:underline">Khách hàng</Link> · tạo {formatDateTime(o.createdAt)} · chủ: {o.owner ?? (o.pendingOwnerEmail ? `chờ ${o.pendingOwnerEmail} đăng nhập Digiads ID` : "chưa có")} · gói {o.plan.entPlan ?? o.plan.plan} ({o.plan.maxShops ?? "∞"} shop) · doanh thu thực 30 ngày {formatVNDCompact(o.realizedRevenue30d)}</>} />
       <div className="flex flex-wrap items-center gap-3"><LinkBadges s={o.status} /><span className="text-xs text-gray-500">Đồng bộ chung gần nhất: {formatDateTime(o.lastRoundAt)}</span></div>
       {msg && <Notice tone={msg.tone} title={msg.tone === "red" ? "Không thực hiện được" : "Đã xong"}>{msg.text}</Notice>}
 
@@ -103,7 +103,7 @@ export default function ClientDetailPage({ params }: { params: { id: string } })
 
       <div className="grid gap-3.5 lg:grid-cols-2">
         <Panel title="Thành viên">
-          {!o.members.length && <p className="text-sm text-gray-500">Chưa có — chủ shop sẽ được tạo khi nhận lời mời hoặc đăng nhập bằng TikTok Shop.</p>}
+          {!o.members.length && <p className="text-sm text-gray-500">Chưa có — chủ shop {o.pendingOwnerEmail ? <b>{o.pendingOwnerEmail}</b> : null} đăng nhập EcomDash bằng Digiads ID (chọn workspace của mình) là workspace được gắn vào khách này.</p>}
           <ul className="grid gap-1 text-sm">{o.members.map((m) => <li key={m.userId} className="flex justify-between rounded-lg bg-gray-50 px-3 py-2"><span>{m.name ?? m.email}<span className="block text-xs text-gray-500">{m.email ?? "TikTok"}</span></span><span className="text-xs">{ROLE[m.role]}{m.role === "MEMBER" && ` · ${m.shopIds.length} shop`}</span></li>)}</ul>
         </Panel>
         <Panel title="Nhật ký gắn kết">

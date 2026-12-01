@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
-const PUBLIC = [/^\/login/, /^\/invite\//];
+const PUBLIC = [/^\/login/];
 
 /**
  * Sends visitors without a session cookie to /login. The API remains the authority (every call checks the session);

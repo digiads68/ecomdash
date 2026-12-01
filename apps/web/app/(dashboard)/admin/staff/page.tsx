@@ -2,12 +2,12 @@
 
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import type { InvitationDto, StaffDto } from "@ecomdash/shared";
+import type { StaffDto } from "@ecomdash/shared";
 import { Badge, Button, ErrorBox, Loading, Notice, PageHeader, Panel, TableWrap, Td, Th } from "@/components/ui";
 import { apiFetch, useApi, useMe } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 
-type StaffResp = { staff: StaffDto[]; invitations: InvitationDto[]; shops: { id: string; name: string; organizationName: string }[] };
+type StaffResp = { staff: StaffDto[]; shops: { id: string; name: string; organizationName: string }[] };
 const ROLE: Record<string, string> = { SUPER_ADMIN: "Super admin", ADMIN: "Admin", MOD: "Mod" };
 
 /** DigiAds staff: roles, disable, and the shops each Mod may see — across clients (12 §2). */
@@ -40,7 +40,7 @@ export default function StaffPage() {
               <thead><tr><Th>Nhân viên</Th><Th>Vai trò</Th><Th>Shop được xem</Th><Th>Đăng nhập cuối</Th><Th /></tr></thead>
               <tbody>{d.data.staff.map((u) => (
                 <tr key={u.id} className={u.status === "DISABLED" ? "opacity-50" : ""}>
-                  <Td>{u.name ?? "—"}<div className="text-xs text-gray-500">{u.email}</div></Td>
+                  <Td>{u.name ?? "—"}<div className="text-xs text-gray-500">{u.email}{u.status === "INVITED" && <span className="text-amber-700"> · chờ đăng nhập Digiads ID</span>}</div></Td>
                   <Td>
                     {superAdmin && u.id !== me.data?.user.id ? (
                       <select aria-label={`Vai trò ${u.email}`} value={u.platformRole} className="rounded-md border border-gray-200 bg-white px-2 py-1 text-xs" onChange={(e) => run(() => apiFetch(`/admin/staff/${u.id}`, { method: "PATCH", body: JSON.stringify({ platformRole: e.target.value }) }))}>
@@ -74,20 +74,19 @@ export default function StaffPage() {
             </TableWrap>
           </Panel>
           <div className="grid gap-3.5 lg:grid-cols-2">
-            <Panel title="Mời nhân viên">
-              <form className="flex flex-wrap items-center gap-2 text-sm" onSubmit={(e) => { e.preventDefault(); run(async () => { const inv = await apiFetch<InvitationDto>("/admin/staff", { method: "POST", body: JSON.stringify({ email, platformRole: role }) }); setEmail(""); setMsg({ tone: "blue", text: <>Đã mời. Link: <code className="break-all text-xs">{inv.inviteUrl}</code></> }); }); }}>
+            <Panel title="Thêm nhân viên" hint="theo email Digiads ID">
+              <form className="flex flex-wrap items-center gap-2 text-sm" onSubmit={(e) => { e.preventDefault(); run(async () => { await apiFetch("/admin/staff", { method: "POST", body: JSON.stringify({ email, platformRole: role }) }); setMsg({ tone: "blue", text: <>Đã thêm <b>{email}</b>. Người này đăng nhập EcomDash bằng Digiads ID với đúng email đó (đã xác minh) là có quyền.</> }); setEmail(""); }); }}>
                 <input type="email" required placeholder="ten@digiads.vn" value={email} onChange={(e) => setEmail(e.target.value)} className="rounded-lg border border-gray-200 px-3 py-1.5" />
                 <select value={role} onChange={(e) => setRole(e.target.value)} className="rounded-lg border border-gray-200 bg-white px-2 py-1.5">
                   <option value="MOD">Mod — chỉ xem shop được giao</option>
                   {superAdmin && <option value="ADMIN">Admin — mọi khách, gắn thay khách</option>}
                   {superAdmin && <option value="SUPER_ADMIN">Super admin</option>}
                 </select>
-                <Button variant="primary">Gửi lời mời</Button>
+                <Button variant="primary">Thêm</Button>
               </form>
             </Panel>
-            <Panel title="Lời mời đang chờ">
-              {!d.data.invitations.length && <p className="text-sm text-gray-500">Không có.</p>}
-              <ul className="grid gap-1 text-sm">{d.data.invitations.map((i) => <li key={i.id} className="rounded-lg bg-gray-50 px-3 py-2">{i.email} · {ROLE[i.role ?? ""]}<span className="block text-xs text-gray-500">hết hạn {formatDateTime(i.expiresAt)}</span></li>)}</ul>
+            <Panel title="Đăng nhập của nhân viên">
+              <p className="text-sm text-gray-500">Nhân viên DigiAds đăng nhập bằng Digiads ID (không có mật khẩu riêng của EcomDash). Tài khoản "chờ đăng nhập Digiads ID" sẽ được kích hoạt ở lần đăng nhập đầu tiên với email đã xác minh. Khoá ở đây chỉ chặn EcomDash; khoá toàn bộ tài khoản làm ở Digiads ID.</p>
             </Panel>
           </div>
         </>

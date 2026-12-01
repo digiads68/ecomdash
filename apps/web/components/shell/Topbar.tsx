@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AlertInstanceDto, ShopDto, SyncWatermarkDto } from "@ecomdash/shared";
-import { logout, useApi, useCurrentOrgId, useMe, useShops } from "@/lib/api";
+import { digiadsLoginUrl, logout, useApi, useCurrentOrgId, useMe, useShops } from "@/lib/api";
 import { PeriodPreset, useAppStore, usePeriod } from "@/lib/store";
 import { formatDateTime, formatFullDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -73,8 +73,10 @@ function UserMenu() {
       </button>
       {open && (
         <div className="absolute right-0 top-10 z-30 w-56 rounded-lg border border-gray-200 bg-white py-1 text-sm shadow-lg">
-          <div className="border-b border-gray-100 px-3 py-2 text-xs text-gray-500">{u?.email ?? "Đăng nhập bằng TikTok Shop"}</div>
-          <Link href="/settings/account" className="block px-3 py-2 hover:bg-gray-50" onClick={() => setOpen(false)}>Tài khoản & mật khẩu</Link>
+          <div className="border-b border-gray-100 px-3 py-2 text-xs text-gray-500">{u?.email ?? "Tài khoản Digiads ID"}</div>
+          <Link href="/settings/account" className="block px-3 py-2 hover:bg-gray-50" onClick={() => setOpen(false)}>Tài khoản</Link>
+          <a id="switch-workspace" href={digiadsLoginUrl({ prompt: "select_account", returnTo: "/dashboard" })} className="block px-3 py-2 hover:bg-gray-50">Đổi workspace</a>
+          {me.data?.accountUrl && <a href={me.data.accountUrl} target="_blank" rel="noreferrer" className="block px-3 py-2 hover:bg-gray-50">Quản lý tài khoản Digiads ID ↗</a>}
           <button type="button" id="logout" className="block w-full px-3 py-2 text-left text-red-600 hover:bg-gray-50" onClick={logout}>Đăng xuất</button>
         </div>
       )}
@@ -89,9 +91,20 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
   const alerts = useApi<AlertInstanceDto[]>("/alerts/instances", { state: "FIRING" }, { shop: false, org: true, refetchInterval: 60_000 });
   const [custom, setCustomOpen] = useState(false);
 
+  const me = useMe();
   useEffect(() => {
-    if (shops.data?.length && !shops.data.some((s) => s.id === shopId)) setShopId(shops.data[0].id);
-  }, [shops.data, shopId, setShopId]);
+    if (!shops.data?.length) return;
+    // After signing in, open a shop of the Digiads ID workspace that was chosen (once per chosen workspace).
+    const chosen = me.data?.currentOrganizationId;
+    let applied: string | null = null;
+    try { applied = sessionStorage.getItem("ecomdash-workspace"); } catch { /* storage unavailable */ }
+    if (chosen && applied !== chosen) {
+      const inOrg = shops.data.find((s) => s.organizationId === chosen);
+      try { sessionStorage.setItem("ecomdash-workspace", chosen); } catch { /* storage unavailable */ }
+      if (inOrg) { setShopId(inOrg.id); return; }
+    }
+    if (!shops.data.some((s) => s.id === shopId)) setShopId(shops.data[0].id);
+  }, [shops.data, shopId, setShopId, me.data?.currentOrganizationId]);
 
   const firing = alerts.data?.filter((a) => !a.acknowledgedAt).length ?? 0;
 

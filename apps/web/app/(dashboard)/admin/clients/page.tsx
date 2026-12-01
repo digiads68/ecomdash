@@ -46,7 +46,7 @@ export default function ClientsPage() {
             <thead><tr><Th>Khách hàng</Th><Th>Gắn kết</Th><Th>Shop</Th><Th>Uỷ quyền hết hạn</Th><Th>Đồng bộ chung</Th><Th right>Doanh thu thực 30 ngày</Th><Th /></tr></thead>
             <tbody>{rows.map((o) => (
               <tr key={o.id} className="hover:bg-gray-50">
-                <Td><Link href={`/admin/clients/${o.id}`} className="font-medium text-primary-700 hover:underline">{o.name}</Link><div className="text-xs text-gray-500">{o.owner ?? "chưa có chủ"}</div></Td>
+                <Td><Link href={`/admin/clients/${o.id}`} className="font-medium text-primary-700 hover:underline">{o.name}</Link><div className="text-xs text-gray-500">{o.owner ?? (o.pendingOwnerEmail ? `chờ ${o.pendingOwnerEmail} đăng nhập` : "chưa có chủ")} · {o.plan.entPlan ?? o.plan.plan}{o.plan.entStatus === "trialing" ? " (dùng thử)" : ""}</div></Td>
                 <Td><LinkBadges s={o.status} /></Td>
                 <Td className="whitespace-normal text-xs">{o.shops.map((s) => s.name).join(", ") || "—"}</Td>
                 <Td>{formatDateTime(o.authExpiresAt)}</Td>
@@ -58,10 +58,10 @@ export default function ClientsPage() {
           </TableWrap>
         </Panel>
       )}
-      <Panel title="Tạo khách hàng mới" hint="khi khách chưa tự đăng nhập — sau đó gắn thay shop + tài khoản QC">
+      <Panel title="Tạo khách hàng mới" hint="khi khách chưa dùng EcomDash — gắn thay shop + tài khoản QC trước, chủ shop đăng nhập Digiads ID sau">
         <form onSubmit={create} className="flex flex-wrap items-center gap-2 text-sm">
           <input id="new-org-name" required placeholder="Tên khách / thương hiệu" value={name} onChange={(e) => setName(e.target.value)} className="rounded-lg border border-gray-200 px-3 py-1.5" />
-          <input id="new-org-owner" type="email" placeholder="Email chủ shop (gửi lời mời)" value={owner} onChange={(e) => setOwner(e.target.value)} className="w-64 rounded-lg border border-gray-200 px-3 py-1.5" />
+          <input id="new-org-owner" type="email" placeholder="Email Digiads ID của chủ shop" value={owner} onChange={(e) => setOwner(e.target.value)} className="w-64 rounded-lg border border-gray-200 px-3 py-1.5" />
           <Button variant="primary">Tạo khách hàng</Button>
         </form>
         {err && <div className="mt-2"><Notice tone="red" title="Không tạo được">{err}</Notice></div>}
