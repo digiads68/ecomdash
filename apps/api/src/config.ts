@@ -27,6 +27,18 @@ const schema = z.object({
   TIKTOK_ADS_REDIRECT_URI: z.string().default("http://localhost:4000/api/connections/ads/callback"),
   TIKTOK_ADS_RPS: z.coerce.number().default(10),
 
+  // Digiads ID — the shared OpenID Provider every DigiAds service signs in with (docs/architecture/12 §6)
+  DIGIADS_ISSUER: z.string().default("https://account.digiads.vn"),
+  /** Optional base URL the API uses to reach the issuer server-to-server (Docker: http://mock-tiktok:4010/digiads). */
+  DIGIADS_INTERNAL_URL: z.string().default(""),
+  DIGIADS_CLIENT_ID: z.string().default(""),
+  DIGIADS_CLIENT_SECRET: z.string().default(""),
+  DIGIADS_REDIRECT_URI: z.string().default(""),
+  DIGIADS_WEBHOOK_SECRET: z.string().default(""),
+  DIGIADS_PRODUCT: z.string().default("ecomdash"),
+  /** Digiads ID plan id → EcomDash plan (shop limit). Unknown plans fall back to STARTER. */
+  DIGIADS_PLAN_MAP: z.string().default("ecomdash-free:STARTER,ecomdash-starter:STARTER,ecomdash-pro:PRO,ecomdash-enterprise:ENTERPRISE"),
+
   ENCRYPTION_KEY: z.string().default(""),
   STATE_JWT_SECRET: z.string().default(""),
   PII_SALT: z.string().default(""),
@@ -51,6 +63,8 @@ export function config(): AppConfig {
     c.PII_SALT ||= "demo-pii-salt";
   }
   for (const k of ["ENCRYPTION_KEY", "STATE_JWT_SECRET", "PII_SALT"] as const) if (!c[k]) throw new Error(`${k} must be set`);
+  c.DIGIADS_ISSUER = c.DIGIADS_ISSUER.replace(/\/+$/, "");
+  c.DIGIADS_REDIRECT_URI ||= `${c.API_PUBLIC_URL}/api/auth/digiads/callback`;
   cached = c;
   return c;
 }

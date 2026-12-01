@@ -6,10 +6,10 @@ import { config } from "../config";
 export const SESSION_COOKIE = "ecomdash_session";
 export const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 
-export async function createSession(userId: string, userAgent?: string): Promise<string> {
+export async function createSession(userId: string, userAgent?: string, extra: { digiadsSid?: string | null; idToken?: string | null; currentOrgId?: string | null } = {}): Promise<string> {
   const token = randomBytes(32).toString("base64url");
   await prisma.session.create({
-    data: { userId, tokenHash: sha256(token), userAgent: userAgent?.slice(0, 200), expiresAt: new Date(Date.now() + config().SESSION_DAYS * 86_400_000) },
+    data: { userId, tokenHash: sha256(token), userAgent: userAgent?.slice(0, 200), expiresAt: new Date(Date.now() + config().SESSION_DAYS * 86_400_000), ...extra },
   });
   await prisma.user.update({ where: { id: userId }, data: { lastLoginAt: new Date() } });
   return token;

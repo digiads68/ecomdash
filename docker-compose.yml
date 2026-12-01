@@ -12,6 +12,10 @@ x-app-env: &app-env
     TIKTOK_SHOP_AUTHORIZE_URL: http://localhost:4010/shop-auth/open/authorize
     TIKTOK_ADS_AUTHORIZE_URL: http://localhost:4010/ads/portal/auth
     MOCK_WEBHOOK_URL: http://api:4000/api/webhooks/tiktok
+    # Mock Digiads ID: the browser uses localhost, the API reaches it by service name; the mock calls the API back.
+    DIGIADS_ISSUER: http://localhost:4010/digiads
+    DIGIADS_INTERNAL_URL: http://mock-tiktok:4010/digiads
+    MOCK_DIGIADS_API_URL: http://api:4000
 
 services:
   postgres:

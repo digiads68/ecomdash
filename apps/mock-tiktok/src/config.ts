@@ -17,6 +17,16 @@ export interface MockConfig {
   faultRate: number;
   scale: number;
   adsDelayMin: number;
+  digiads: {
+    issuer: string;
+    clientId: string;
+    clientSecret: string;
+    redirectUris: string[];
+    postLogoutRedirectUris: string[];
+    backchannelLogoutUri: string;
+    webhookUrl: string;
+    webhookSecret: string;
+  };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): MockConfig {
@@ -37,5 +47,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): MockConfig {
     faultRate: num(env.MOCK_FAULT_RATE, 0),
     scale: num(env.MOCK_SCALE, 1),
     adsDelayMin: num(env.MOCK_ADS_DELAY_MIN, 0),
+    // Mock Digiads ID (shared DigiAds OpenID Provider) — docs/architecture/12 §6, 07 §7
+    digiads: {
+      issuer: (env.MOCK_DIGIADS_ISSUER ?? env.DIGIADS_ISSUER ?? `http://localhost:${num(env.MOCK_TIKTOK_PORT, 4010)}/digiads`).replace(/\/+$/, ""),
+      clientId: env.DIGIADS_CLIENT_ID || "ecomdash-dev",
+      clientSecret: env.DIGIADS_CLIENT_SECRET || "ecomdash-dev-secret",
+      redirectUris: (env.DIGIADS_REDIRECT_URI || `${env.API_PUBLIC_URL ?? "http://localhost:4000"}/api/auth/digiads/callback`).split(","),
+      postLogoutRedirectUris: [`${env.APP_URL ?? "http://localhost:3000"}/login`],
+      backchannelLogoutUri: env.MOCK_DIGIADS_BACKCHANNEL_URI ?? `${env.MOCK_DIGIADS_API_URL ?? env.API_PUBLIC_URL ?? "http://localhost:4000"}/api/auth/digiads/backchannel-logout`,
+      webhookUrl: env.MOCK_DIGIADS_WEBHOOK_URL ?? `${env.MOCK_DIGIADS_API_URL ?? env.API_PUBLIC_URL ?? "http://localhost:4000"}/api/webhooks/digiads`,
+      webhookSecret: env.DIGIADS_WEBHOOK_SECRET || "whsec_ZWNvbWRhc2gtZGV2LXdlYmhvb2stc2VjcmV0",
+    },
   };
 }

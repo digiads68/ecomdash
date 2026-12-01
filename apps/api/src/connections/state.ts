@@ -5,12 +5,11 @@ import { config } from "../config";
 
 /**
  * OAuth `state` payload (signed, 30 min).
- * - login:   "Đăng nhập bằng TikTok Shop" — sign up or sign in by the seller's open_id
  * - connect: attach the authorization to orgId (client's own button, or an admin's link sent to the client)
  * - agency:  DigiAds Business Center connection (TikTok for Business only)
  */
 export interface OAuthState {
-  intent: "login" | "connect" | "agency";
+  intent: "connect" | "agency";
   orgId?: string;
   byUserId?: string;
   returnTo?: string;

@@ -1,5 +1,23 @@
 import { prisma } from "@ecomdash/database";
 
+export const slugify = (s: string) =>
+  s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "org";
+
+export async function uniqueSlug(name: string) {
+  const base = slugify(name);
+  for (let i = 0; ; i++) {
+    const slug = i ? `${base}-${i + 1}` : base;
+    if (!(await prisma.organization.findUnique({ where: { slug } }))) return slug;
+  }
+}
+
+/** Shops an organisation may link, by plan (plan comes from the Digiads ID entitlement, 12 §6). */
+export const PLAN_LIMITS: Record<string, number | null> = { STARTER: 1, PRO: 5, ENTERPRISE: null };
+
+export function planDto(o: { plan: string; entPlan: string | null; entStatus: string | null; entUntil: Date | null }) {
+  return { plan: o.plan as "STARTER" | "PRO" | "ENTERPRISE", entPlan: o.entPlan, entStatus: o.entStatus, until: o.entUntil?.toISOString() ?? null, maxShops: PLAN_LIMITS[o.plan] ?? null };
+}
+
 /** Trial subscription and starter alert rules for a new client organisation. */
 export async function initOrganization(orgId: string, notifyEmail?: string | null) {
   await prisma.subscription.upsert({

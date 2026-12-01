@@ -3,7 +3,6 @@ import type { Request, Response } from "express";
 import { config } from "../config";
 import { Acc, Public } from "../common/decorators";
 import type { Access } from "../access/access";
-import { createSession, setSessionCookie } from "../auth/session";
 import { CallbackResult, ConnectionsService } from "./connections.service";
 
 @Controller("connections")
@@ -28,7 +27,6 @@ export class ConnectionsController {
   private async finish(res: Response, req: Request, run: () => Promise<CallbackResult>, errorPath: string) {
     try {
       const r = await run();
-      if (r.sessionUserId) setSessionCookie(res, await createSession(r.sessionUserId, req.headers["user-agent"]));
       return res.redirect(r.redirect);
     } catch (e) {
       return res.redirect(`${config().APP_URL}${errorPath}?error=${encodeURIComponent((e as Error).message)}`);

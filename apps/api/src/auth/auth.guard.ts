@@ -17,6 +17,7 @@ export class AuthGuard implements CanActivate {
     if (found) {
       req.user = found.user;
       req.sessionId = found.session.id;
+      req.session = found.session;
       req.access = await loadAccess(found.user.id);
     }
     if (isPublic) return true;

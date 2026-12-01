@@ -16,12 +16,11 @@ import { AlertsModule } from "./alerts/alerts.module";
 import { ReportsModule } from "./reports/reports.module";
 import { MembersModule } from "./orgs/members.module";
 import { AdminModule } from "./admin/admin.module";
-import { BillingModule } from "./billing/billing.module";
 
 @Module({
   imports: [
     AuthModule, SyncModule, ConnectionsModule, WebhooksModule, PnlModule, CostsModule, ShopsModule, OrdersModule, ProductsModule,
-    AdsModule, ReturnsModule, FinanceModule, CustomersModule, AlertsModule, ReportsModule, MembersModule, AdminModule, BillingModule,
+    AdsModule, ReturnsModule, FinanceModule, CustomersModule, AlertsModule, ReportsModule, MembersModule, AdminModule,
   ],
 })
 export class AppModule {}

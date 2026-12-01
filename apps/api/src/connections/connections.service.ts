@@ -8,18 +8,14 @@ import { Access, canEditOrg, canRemoveConnections, seesAllShops } from "../acces
 import { adsAuthClient, rootShopClient, shopAuthClient } from "../tiktok/clients";
 import { QueueService } from "../sync/queue.service";
 import { SchedulerService } from "../sync/scheduler.service";
+import { PLAN_LIMITS } from "../orgs/defaults";
 import { orgLinkStatus } from "../orgs/org-status";
 import { audit } from "../orgs/audit";
-import { initOrganization } from "../orgs/defaults";
 import { OAuthState, signState, verifyState } from "./state";
 
-const PLAN_LIMITS: Record<string, number | null> = { STARTER: 1, PRO: 5, ENTERPRISE: null };
-const slugify = (s: string) =>
-  s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "shop";
 
 export interface CallbackResult {
   redirect: string;
-  sessionUserId?: string;
 }
 
 @Injectable()
@@ -60,29 +56,8 @@ export class ConnectionsService {
     if (max != null && org._count.shops + adding > max) throw new ForbiddenException(`Gói ${org.plan} cho phép tối đa ${max} shop`);
   }
 
-  private async uniqueSlug(name: string) {
-    const base = slugify(name);
-    for (let i = 0; ; i++) {
-      const slug = i ? `${base}-${i + 1}` : base;
-      if (!(await prisma.organization.findUnique({ where: { slug } }))) return slug;
-    }
-  }
-
-  /** User that owns a seller authorization (keyed by TikTok open_id); created on first sign-in. */
-  private async ownerFor(openId: string, sellerName: string, orgId: string) {
-    let user = await prisma.user.findUnique({ where: { tiktokOpenId: openId } });
-    if (!user) user = await prisma.user.create({ data: { tiktokOpenId: openId, name: sellerName } });
-    await prisma.organizationMember.upsert({
-      where: { organizationId_userId: { organizationId: orgId, userId: user.id } },
-      create: { organizationId: orgId, userId: user.id, role: "OWNER" },
-      update: { status: "ACTIVE" },
-    });
-    return user;
-  }
-
   /**
-   * TikTok Shop authorization callback (12 §3):
-   * - login intent → sign up (new organisation) or sign in (existing) by open_id
+   * TikTok Shop authorization callback (12 §3). Signing in is Digiads ID's job; this only links data:
    * - connect intent → attach to the organisation in state
    * - no state (Seller Center App Store) → store unassigned, DigiAds assigns it later
    */
@@ -104,16 +79,12 @@ export class ConnectionsService {
     const existing = await prisma.sellerAuthorization.findUnique({ where: { openId: t.open_id } });
 
     let orgId: string | null = existing?.organizationId ?? null;
-    let created = false;
     if (st?.intent === "connect") {
       if (!st.orgId || !(await prisma.organization.findUnique({ where: { id: st.orgId } }))) throw new BadRequestException("Tổ chức không tồn tại");
       if (orgId && orgId !== st.orgId) throw new BadRequestException("Tài khoản TikTok Shop này đã gắn với một tổ chức khác trên EcomDash");
       orgId = st.orgId;
-    } else if (st?.intent === "login" && !orgId) {
-      const org = await prisma.organization.create({ data: { name: t.seller_name, slug: await this.uniqueSlug(t.seller_name), plan: "PRO" } });
-      orgId = org.id;
-      created = true;
-      await initOrganization(org.id);
+    } else if (st) {
+      throw new BadRequestException("Liên kết uỷ quyền không hợp lệ");
     }
 
     const known = await prisma.shop.findMany({ where: { tiktokShopId: { in: shops.map((s) => s.id) } } });
@@ -141,10 +112,6 @@ export class ConnectionsService {
     await audit({ actorId: st?.byUserId ?? null, action: existing ? "shop.reauthorized" : "shop.connected", organizationId: orgId, targetType: "SellerAuthorization", targetId: auth.id, meta: { sellerName: t.seller_name, shops: shops.map((s) => s.name), source } });
 
     if (!st) return { redirect: `${config().APP_URL}/login?notice=app_store` };
-    if (st.intent === "login") {
-      const owner = await this.ownerFor(t.open_id, t.seller_name, orgId!);
-      return { sessionUserId: owner.id, redirect: `${config().APP_URL}${created ? "/onboarding" : "/dashboard"}` };
-    }
     return { redirect: `${config().APP_URL}${st.returnTo ?? "/settings/connections"}?connected=shop&count=${shops.length}` };
   }
 
@@ -155,7 +122,7 @@ export class ConnectionsService {
   /** TikTok for Business callback: a client's own ad accounts, or the DigiAds Business Center (agency). */
   async completeAds(authCode: string, rawState: string | undefined): Promise<CallbackResult> {
     const st = verifyState(rawState);
-    if (!st || st.intent === "login") throw new BadRequestException("Thiếu thông tin tổ chức — hãy bắt đầu từ EcomDash");
+    if (!st) throw new BadRequestException("Thiếu thông tin tổ chức — hãy bắt đầu từ EcomDash");
     const agency = st.intent === "agency";
     if (!agency && !(st.orgId && (await prisma.organization.findUnique({ where: { id: st.orgId } })))) throw new BadRequestException("Tổ chức không tồn tại");
     const client = adsAuthClient();

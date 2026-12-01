@@ -19,6 +19,16 @@ model Organization {
   adsMode     AdsMode   @default(TIKTOK)
   onboardedAt DateTime?
   createdById String?
+  /// Digiads ID workspace (org_…), or the owner's sub (usr_…) for a personal workspace (docs/architecture/12 §6).
+  digiadsOrgId      String?   @unique
+  /// Client created by a DigiAds admin before its owner signed in: bound on the owner's first Digiads ID login.
+  pendingOwnerEmail String?
+  /// Entitlement of product `ecomdash` from Digiads ID (claim `ent`, webhook entitlements.updated).
+  entPlan     String?
+  entStatus   String?
+  entFeatures String[]  @default([])
+  entUntil    DateTime?
+  entSyncedAt DateTime?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
@@ -32,7 +42,6 @@ model Organization {
   reportConfigs        ReportConfig[]
   syncStates           SyncState[]
   syncRounds           SyncRound[]
-  invitations          Invitation[]
   auditLogs            AuditLog[]
   subscription         Subscription?
 }
@@ -42,9 +51,9 @@ model User {
   email        String?       @unique
   name         String?
   avatarUrl    String?
-  passwordHash String?
+  /// Digiads ID subject (usr_…) — the only way to sign in (docs/architecture/12 §6).
+  digiadsSub   String?       @unique
   platformRole PlatformRole?
-  tiktokOpenId String?       @unique
   status       UserStatus    @default(ACTIVE)
   lastLoginAt  DateTime?
   createdAt    DateTime      @default(now())
@@ -75,27 +84,18 @@ model Session {
   tokenHash String   @unique
   expiresAt DateTime
   userAgent String?
+  /// Digiads ID session id (`sid`) — back-channel logout ends the sessions carrying it.
+  digiadsSid String?
+  /// ID token kept for RP-initiated logout (`id_token_hint`).
+  idToken    String?
+  /// Organisation of the Digiads ID workspace chosen at sign-in.
+  currentOrgId String?
   createdAt DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
-}
-
-model Invitation {
-  id             String        @id @default(cuid())
-  email          String
-  organizationId String?
-  platformRole   PlatformRole?
-  orgRole        MemberRole?
-  shopIds        String[]
-  tokenHash      String        @unique
-  invitedById    String?
-  expiresAt      DateTime
-  acceptedAt     DateTime?
-  createdAt      DateTime      @default(now())
-
-  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  @@index([digiadsSid])
 }
 
 model AuditLog {

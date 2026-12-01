@@ -30,10 +30,23 @@ export interface OrgLinkStatus {
   onboardedAt: string | null;
 }
 
+/** Plan of an organisation, from the Digiads ID entitlement of product `ecomdash` (12 §6). */
+export interface OrgPlanDto {
+  plan: "STARTER" | "PRO" | "ENTERPRISE";
+  entPlan: string | null;
+  entStatus: string | null;
+  until: string | null;
+  maxShops: number | null;
+}
+
 export interface MeDto {
-  user: { id: string; name: string | null; email: string | null; hasPassword: boolean; tiktokLinked: boolean };
+  user: { id: string; name: string | null; email: string | null; avatarUrl: string | null };
   platformRole: PlatformRole | null;
-  organizations: { id: string; name: string; role: OrgRole | null; canEdit: boolean; status: OrgLinkStatus }[];
+  organizations: { id: string; name: string; role: OrgRole | null; canEdit: boolean; status: OrgLinkStatus; plan: OrgPlanDto; personal: boolean }[];
+  /** Organisation of the workspace chosen at sign-in in Digiads ID (null for DigiAds staff in personal mode). */
+  currentOrganizationId: string | null;
+  /** Digiads ID account portal: profile, security, workspaces, members, plans. */
+  accountUrl: string;
   demo: boolean;
 }
 
@@ -428,20 +441,13 @@ export interface MemberDto {
   lastLoginAt: string | null;
 }
 
-export interface InvitationDto {
-  id: string;
-  email: string;
-  role: OrgRole | PlatformRole | null;
-  shopIds: string[];
-  expiresAt: string;
-  inviteUrl?: string;
-}
-
 export interface MembersDto {
   organizationId: string;
   shops: { id: string; name: string }[];
   members: MemberDto[];
-  invitations: InvitationDto[];
+  /** Members and workspace roles are managed in Digiads ID; EcomDash only sets which shops a member sees. */
+  manageUrl: string;
+  personal: boolean;
 }
 
 // ───── DigiAds admin ─────
@@ -449,6 +455,10 @@ export interface AdminOrgRowDto {
   id: string;
   name: string;
   owner: string | null;
+  /** Owner email waiting for the first Digiads ID login (admin-created client). */
+  pendingOwnerEmail: string | null;
+  digiadsLinked: boolean;
+  plan: OrgPlanDto;
   createdAt: string;
   status: OrgLinkStatus;
   shops: { id: string; name: string; code: string | null }[];

@@ -1,28 +1,30 @@
 /**
  * End-to-end access check against a running API after `pnpm demo:connect` (docs/architecture/12 §11):
  * each demo account sees exactly its shops, out-of-scope shops are 404, read-only roles get 403 on edits,
- * and the shop-side ad signals / common watermark are present. Exit code 1 on any failure.
+ * the shop-side ad signals / common watermark are present, and Digiads ID sign-in, workspace binding, webhooks,
+ * back-channel logout and entitlements work. Exit code 1 on any failure.
  */
-const API = (process.env.API_PUBLIC_URL ?? "http://localhost:4000") + "/api";
+import { mockPost, Session } from "./lib/session";
+
 let failures = 0;
 const check = (ok: boolean, label: string) => {
   console.log(`${ok ? "✓" : "✗"} ${label}`);
   if (!ok) failures++;
 };
 
-async function as(email: string) {
-  const r = await fetch(`${API}/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "demo12345" }) });
-  if (!r.ok) throw new Error(`login ${email} → ${r.status}`);
-  const cookie = r.headers.getSetCookie().find((c) => c.startsWith("ecomdash_session="))!.split(";")[0];
-  const call = (path: string, init: RequestInit = {}) => fetch(`${API}${path}`, { ...init, headers: { "content-type": "application/json", cookie, ...(init.headers ?? {}) } });
-  return { call, json: async <T = any>(path: string) => (await call(path)).json() as Promise<T> };
+/** Signs in through (mock) Digiads ID and returns small helpers bound to that session. */
+async function as(email: string, org?: string) {
+  const s = new Session(email);
+  await s.login(email, org);
+  const call = (path: string, init: RequestInit = {}) => s.raw(path, init);
+  return { s, call, json: async <T = any>(path: string) => (await call(path)).json() as Promise<T> };
 }
 
 async function main() {
-  const admin = await as("admin@digiads.vn");
-  const mod = await as("mod@digiads.vn");
-  const owner = await as("owner@hoasen.vn");
-  const member = await as("nhanvien@hoasen.vn");
+  const admin = await as("admin@digiads.vn", "personal");
+  const mod = await as("mod@digiads.vn", "personal");
+  const owner = await as("owner@hoasen.vn", "org_hoasen");
+  const member = await as("nhanvien@hoasen.vn", "org_hoasen");
 
   const all = await admin.json<{ id: string; name: string; organizationId: string; organizationName: string }[]>("/shops");
   const byName = (s: string) => all.find((x) => x.name.includes(s))!;
@@ -64,6 +66,41 @@ async function main() {
   check(mayQ.shopGmvMaxAdFee > 0 && mayQ.gmvMaxFeeGap != null && mayQ.gmvMaxFeeGap < 0.1, `Thời Trang Mây: phí GMV Max phía Shop khớp Ads API (lệch ${(mayQ.gmvMaxFeeGap * 100).toFixed(1)}%)`);
   const hsQ = (await admin.json(`/pnl/summary?shopId=${beauty.id}`)).dataQuality;
   check(hsQ.adsPaidFromBalance > 0 && hsQ.gmvMaxRevenueShare > 0, `Hoa Sen Beauty: QC trừ số dư ${Math.round(hsQ.adsPaidFromBalance).toLocaleString("vi-VN")}₫, ${(hsQ.gmvMaxRevenueShare * 100).toFixed(0)}% doanh thu từ GMV Max`);
+
+  // ───── Digiads ID (12 §6) ─────
+  const orgs = await admin.json<any[]>("/admin/orgs");
+  const mayOrg = orgs.find((o) => o.id === may.organizationId);
+  check(orgs.filter((o) => o.name === "Thời Trang Mây").length === 1 && mayOrg.digiadsLinked && !mayOrg.pendingOwnerEmail, "Chủ Thời Trang Mây đăng nhập Digiads ID → gắn vào khách admin tạo sẵn, không tạo trùng");
+  const hsOrg = orgs.find((o) => o.id === beauty.organizationId);
+  check(hsOrg.plan.plan === "PRO" && hsOrg.plan.entStatus === "active", `Gói Hoa Sen từ entitlement Digiads ID: ${hsOrg.plan.entPlan} (${hsOrg.plan.entStatus}) → ${hsOrg.plan.plan}`);
+  const binOrgRow = orgs.find((o) => o.id === bin.organizationId);
+  check(binOrgRow.plan.plan === "STARTER" && binOrgRow.plan.maxShops === 1, `Gói Đồ Chơi Bin: ${binOrgRow.plan.entPlan} → tối đa ${binOrgRow.plan.maxShops} shop`);
+  check((await owner.call("/auth/login", { method: "POST", body: JSON.stringify({ email: "owner@hoasen.vn", password: "demo12345" }) })).status === 404, "Không còn đăng nhập bằng mật khẩu riêng của EcomDash");
+
+  // Plan upgrade in Digiads ID → webhook entitlements.updated → plan changes
+  await mockPost("/__mock/digiads/plan", { subject: "org_dochoibin", plan: "ecomdash-pro", status: "trialing", days: 14 });
+  const binAfter = (await admin.json<any[]>("/admin/orgs")).find((o) => o.id === bin.organizationId);
+  check(binAfter.plan.plan === "PRO" && binAfter.plan.entStatus === "trialing", `Webhook entitlements.updated: Đồ Chơi Bin dùng thử ${binAfter.plan.entPlan} → ${binAfter.plan.maxShops} shop`);
+  await mockPost("/__mock/digiads/plan", { subject: "org_dochoibin", plan: "ecomdash-free", status: "free" });
+
+  // Member removed from the workspace in Digiads ID → loses EcomDash access to that organisation
+  const temp = await as("nhanvien@hoasen.vn", "org_hoasen");
+  check((await temp.json<any[]>("/shops")).length === 1, "Nhân viên đăng nhập lại: còn 1 shop");
+  await mockPost("/__mock/digiads/event", { type: "org.member_removed", data: { org_id: "org_hoasen", sub: "usr_hoasen_staff" } });
+  check((await temp.json<any[]>("/shops")).length === 0, "Webhook org.member_removed: nhân viên mất quyền xem shop Hoa Sen");
+  // restore the demo: back into the workspace, shop granted again
+  await mockPost("/__mock/digiads/event", { type: "org.member_added", data: { org_id: "org_hoasen", sub: "usr_hoasen_staff", role: "member" } });
+  const homeShop = all.find((x) => x.name.includes("Home"))!;
+  const staffRow = (await owner.json<any>(`/orgs/${homeShop.organizationId}/members`)).members.find((m: any) => m.email === "nhanvien@hoasen.vn");
+  await owner.call(`/orgs/${homeShop.organizationId}/members/${staffRow?.userId}`, { method: "PATCH", body: JSON.stringify({ shopIds: [homeShop.id] }) });
+
+  // Admin suspends the user in Digiads ID → back-channel logout (sub) ends every EcomDash session
+  await mockPost("/__mock/digiads/suspend", { sub: "usr_hoasen_staff" });
+  check((await temp.call("/me")).status === 401 && (await member.call("/me")).status === 401, "Back-channel logout: mọi phiên của người bị khoá kết thúc");
+
+  // RP-initiated logout returns the Digiads ID logout URL (single sign-out)
+  const lo = await (await mod.call("/auth/logout", { method: "POST" })).json();
+  check(typeof lo.logoutUrl === "string" && lo.logoutUrl.includes("/logout?") && lo.logoutUrl.includes("id_token_hint="), "Đăng xuất trả về URL đăng xuất Digiads ID (kèm id_token_hint)");
 
   console.log(failures ? `\n${failures} kiểm tra thất bại` : "\nTất cả kiểm tra quyền đều đạt");
   process.exit(failures ? 1 : 0);

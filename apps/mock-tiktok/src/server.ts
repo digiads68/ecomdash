@@ -1,5 +1,6 @@
 import { signWebhook } from "@ecomdash/tiktok-client";
 import { buildApp } from "./app";
+import { registerDigiads } from "./digiads";
 import { loadConfig } from "./config";
 import { orderStatus, returnState, World, buildWorld } from "./world";
 
@@ -40,9 +41,11 @@ async function main() {
   const t0 = Date.now();
   const world = buildWorld(cfg);
   const { app } = buildApp(world);
+  await registerDigiads(app, cfg);
   await app.listen({ port: cfg.port, host: "0.0.0.0" });
   const visible = world.orders.filter((o) => o.createTime <= world.now()).length;
   console.log(`[mock-tiktok] listening on :${cfg.port} — ${world.shops.length} shops, ${visible} orders so far (${world.orders.length} incl. scheduled), built in ${Date.now() - t0}ms`);
+  console.log(`[mock-tiktok] mock Digiads ID issuer ${cfg.digiads.issuer} (client ${cfg.digiads.clientId})`);
   if (cfg.webhookUrl) {
     startWebhookSender(world, cfg.appKey, cfg.appSecret, cfg.webhookUrl, cfg.webhookIntervalSec);
     console.log(`[mock-tiktok] sending webhooks to ${cfg.webhookUrl} every ${cfg.webhookIntervalSec}s`);

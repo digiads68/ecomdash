@@ -1,44 +1,17 @@
 /**
- * Builds the three demo clients through the real API endpoints (docs/architecture/12 §8), against the mock TikTok:
- *  - Mỹ Phẩm Hoa Sen: signs in with TikTok Shop → links TikTok Ads itself → sets a password → invites a member (1 shop)
- *  - Thời Trang Mây: authorized the app from the App Store (unassigned) → DigiAds creates the org and links shop + ads for them
- *  - Đồ Chơi Bin: signs in with TikTok Shop only, no ads yet → sees "Hoàn tất kết nối"
+ * Builds the three demo clients through the real API endpoints (docs/architecture/12 §8), against the mock TikTok and
+ * the mock Digiads ID (everyone signs in with Digiads ID; workspaces and plans come from it):
+ *  - Mỹ Phẩm Hoa Sen: owner signs in (workspace org_hoasen, Pro) → links TikTok Shop + TikTok Ads → staff member gets 1 shop
+ *  - Thời Trang Mây: authorized the app from the App Store (unassigned) → DigiAds creates the client for the owner's email and
+ *    links shop + ads on their behalf → the owner's first Digiads ID login binds their workspace to it
+ *  - Đồ Chơi Bin: owner signs in (Free plan) and links TikTok Shop only, no ads yet → sees "Hoàn tất kết nối"
  *  - DigiAds Mod is given one shop of Hoa Sen and the shop of Thời Trang Mây
  * Then waits for the backfill and enters sample costs. Safe to re-run.
  */
-const API = (process.env.API_PUBLIC_URL ?? "http://localhost:4000") + "/api";
-const MOCK = process.env.MOCK_URL ?? `http://localhost:${process.env.MOCK_TIKTOK_PORT ?? 4010}`;
-const PW = "demo12345";
-
-class Session {
-  cookie = "";
-  constructor(readonly label: string) {}
-  async raw(path: string, init: RequestInit = {}) {
-    const r = await fetch(path.startsWith("http") ? path : `${API}${path}`, {
-      redirect: "manual", ...init,
-      headers: { "content-type": "application/json", ...(this.cookie ? { cookie: this.cookie } : {}), ...(init.headers ?? {}) },
-    });
-    const set = r.headers.getSetCookie?.() ?? [];
-    for (const c of set) if (c.startsWith("ecomdash_session=")) this.cookie = c.split(";")[0];
-    return r;
-  }
-  async api<T = any>(path: string, init?: RequestInit): Promise<T> {
-    const r = await this.raw(path, init);
-    if (!r.ok) throw new Error(`[${this.label}] ${init?.method ?? "GET"} ${path} → ${r.status} ${await r.text()}`);
-    return r.json() as Promise<T>;
-  }
-  post<T = any>(path: string, body: unknown = {}) {
-    return this.api<T>(path, { method: "POST", body: JSON.stringify(body) });
-  }
-  async login(email: string, password = PW) {
-    const r = await this.raw("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) });
-    return r.ok;
-  }
-}
+import { MOCK, Session, sleep } from "./lib/session";
 
 const mockCode = async (q: string) => ((await (await fetch(`${MOCK}/__mock/auto-authorize?${q}`)).json()) as { code: string }).code;
 const stateOf = (url: string) => new URL(url).searchParams.get("state")!;
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function callback(s: Session, path: string) {
   const r = await s.raw(path);
@@ -47,14 +20,11 @@ async function callback(s: Session, path: string) {
   return loc;
 }
 
-/** "Đăng nhập bằng TikTok Shop" as a given mock seller; returns the signed-in session. */
-async function tiktokSignIn(label: string, seller: string) {
-  const s = new Session(label);
-  const start = await s.raw("/auth/tiktok/start");
-  const state = stateOf(start.headers.get("location")!);
-  const loc = await callback(s, `/connections/shop/callback?code=${await mockCode(`kind=shop&seller=${seller}`)}&state=${encodeURIComponent(state)}`);
-  console.log(`✓ ${label}: đăng nhập TikTok Shop → ${loc.replace(/^https?:\/\/[^/]+/, "")}`);
-  return s;
+/** The client's own "Kết nối TikTok Shop" (onboarding step 1) as a given mock seller. */
+async function linkShop(s: Session, seller: string, orgId: string) {
+  const { url } = await s.api<{ url: string }>(`/connections/shop/authorize-url?orgId=${orgId}&returnTo=/onboarding`);
+  const loc = await callback(s, `/connections/shop/callback?code=${await mockCode(`kind=shop&seller=${seller}`)}&state=${encodeURIComponent(stateOf(url))}`);
+  console.log(`✓ ${s.label}: gắn TikTok Shop → ${loc.split("?")[1]}`);
 }
 
 async function linkAds(s: Session, account: string, orgId: string) {
@@ -63,27 +33,28 @@ async function linkAds(s: Session, account: string, orgId: string) {
   console.log(`✓ ${s.label}: gắn TikTok Ads → ${loc.split("?")[1]}`);
 }
 
+const orgByName = async (admin: Session, name: string) => (await admin.api<{ id: string; name: string }[]>("/admin/orgs")).find((o) => o.name === name);
+
 async function hoaSen(admin: Session) {
-  const s = new Session("Hoa Sen");
-  if (await s.login("owner@hoasen.vn")) { console.log("• Hoa Sen đã có — bỏ qua"); return; }
-  const owner = await tiktokSignIn("Hoa Sen", "hoasen");
-  const me = await owner.api("/me");
-  const orgId = me.organizations[0].id;
+  if (await orgByName(admin, "Mỹ Phẩm Hoa Sen")) { console.log("• Hoa Sen đã có — bỏ qua"); return; }
+  const owner = new Session("Hoa Sen");
+  const dest = await owner.login("owner@hoasen.vn", "org_hoasen");
+  const orgId = (await owner.api("/me")).currentOrganizationId as string;
+  console.log(`✓ Hoa Sen: đăng nhập Digiads ID (workspace Mỹ Phẩm Hoa Sen) → ${dest}`);
+  await linkShop(owner, "hoasen", orgId);
   await linkAds(owner, "hoasen", orgId);
-  await owner.post("/auth/password", { email: "owner@hoasen.vn", newPassword: PW });
   await owner.post(`/connections/orgs/${orgId}/onboarded`);
-  const { shops } = await owner.api(`/orgs/${orgId}/members`);
+  // The staff member is already in the Digiads ID workspace (member); the first login brings them into EcomDash.
+  await new Session("Nhân viên").login("nhanvien@hoasen.vn", "org_hoasen");
+  const { shops, members } = await owner.api(`/orgs/${orgId}/members`);
   const home = shops.find((x: { name: string }) => x.name.includes("Home")) ?? shops[0];
-  const inv = await owner.post(`/orgs/${orgId}/members/invitations`, { email: "nhanvien@hoasen.vn", role: "MEMBER", shopIds: [home.id] });
-  const token = inv.inviteUrl.split("/invite/")[1];
-  await new Session("Nhân viên").post("/auth/invitations/accept", { token, name: "Nhân viên Hoa Sen", password: PW });
-  console.log(`✓ Hoa Sen: đặt mật khẩu owner@hoasen.vn, mời nhanvien@hoasen.vn (chỉ xem "${home.name}")`);
-  void admin;
+  const staff = members.find((m: { email: string }) => m.email === "nhanvien@hoasen.vn");
+  await owner.api(`/orgs/${orgId}/members/${staff.userId}`, { method: "PATCH", body: JSON.stringify({ shopIds: [home.id] }) });
+  console.log(`✓ Hoa Sen: nhanvien@hoasen.vn (thành viên workspace) chỉ xem "${home.name}"`);
 }
 
 async function thoiTrangMay(admin: Session) {
-  const orgs = await admin.api<{ id: string; name: string }[]>("/admin/orgs");
-  if (orgs.some((o) => o.name === "Thời Trang Mây")) { console.log("• Thời Trang Mây đã có — bỏ qua"); return; }
+  if (await orgByName(admin, "Thời Trang Mây")) { console.log("• Thời Trang Mây đã có — bỏ qua"); return; }
   // 1. Seller authorized the app in the Seller Center App Store — no state, lands in the unassigned pool.
   const { url } = (await (await fetch(`${MOCK}/__mock/app-store-authorize?seller=may&follow=0`)).json()) as { url: string };
   await callback(new Session("App Store"), `/connections/shop/callback${new URL(url).search}`);
@@ -95,21 +66,28 @@ async function thoiTrangMay(admin: Session) {
     const loc = await callback(admin, `/connections/ads/callback?auth_code=${await mockCode("kind=ads&account=digiads")}&state=${encodeURIComponent(stateOf(aurl))}`);
     console.log(`✓ DigiAds: kết nối Business Center agency → ${loc.split("?")[1]}`);
   }
-  // 3. Admin creates the client and links shop + ads on their behalf.
+  // 3. Admin creates the client for its owner's email and links shop + ads on their behalf.
   const { id } = await admin.post<{ id: string }>("/admin/orgs", { name: "Thời Trang Mây", ownerEmail: "owner@thoitrangmay.vn" });
   const pool = await admin.api("/admin/pool");
   const seller = pool.sellerAuthorizations.find((a: { sellerName: string }) => a.sellerName === "Thời Trang Mây");
   const adv = pool.advertisers.find((a: { name: string }) => a.name.startsWith("Thời Trang Mây"));
   await admin.post(`/admin/orgs/${id}/assign-seller`, { sellerAuthorizationId: seller.id });
   await admin.post(`/admin/orgs/${id}/assign-advertiser`, { advertiserId: adv.id });
-  console.log("✓ Thời Trang Mây: admin tạo khách, gắn thay shop + tài khoản QC từ BC DigiAds");
+  console.log("✓ Thời Trang Mây: admin tạo khách (chờ owner@thoitrangmay.vn), gắn thay shop + tài khoản QC từ BC DigiAds");
+  // 4. The owner signs in with Digiads ID → their workspace is bound to this client (no duplicate organisation).
+  const owner = new Session("Thời Trang Mây");
+  await owner.login("owner@thoitrangmay.vn", "org_thoitrangmay");
+  const me = await owner.api("/me");
+  if (me.currentOrganizationId !== id) throw new Error("Thời Trang Mây: workspace không gắn vào khách admin đã tạo");
+  console.log("✓ Thời Trang Mây: chủ shop đăng nhập Digiads ID → workspace gắn vào khách sẵn có");
 }
 
 async function doChoiBin(admin: Session) {
-  const orgs = await admin.api<{ name: string }[]>("/admin/orgs");
-  if (orgs.some((o) => o.name === "Đồ Chơi Bin")) { console.log("• Đồ Chơi Bin đã có — bỏ qua"); return; }
-  await tiktokSignIn("Đồ Chơi Bin", "bin");
-  console.log("✓ Đồ Chơi Bin: chỉ gắn TikTok Shop, chưa gắn Ads");
+  if (await orgByName(admin, "Đồ Chơi Bin")) { console.log("• Đồ Chơi Bin đã có — bỏ qua"); return; }
+  const owner = new Session("Đồ Chơi Bin");
+  await owner.login("owner@dochoibin.vn", "org_dochoibin");
+  await linkShop(owner, "bin", (await owner.api("/me")).currentOrganizationId);
+  console.log("✓ Đồ Chơi Bin: chỉ gắn TikTok Shop, chưa gắn Ads (gói Free → 1 shop)");
 }
 
 async function giveModShops(admin: Session) {
@@ -178,7 +156,8 @@ async function waitForPnl(admin: Session) {
 
 async function main() {
   const admin = new Session("DigiAds admin");
-  if (!(await admin.login("admin@digiads.vn"))) throw new Error("Không đăng nhập được admin@digiads.vn — đã chạy seed chưa? (pnpm --filter @ecomdash/database db:seed)");
+  await admin.login("admin@digiads.vn", "personal");
+  if ((await admin.api("/me")).platformRole !== "SUPER_ADMIN") throw new Error("admin@digiads.vn chưa là Super admin — đã chạy seed chưa? (pnpm --filter @ecomdash/database db:seed)");
   await hoaSen(admin);
   await thoiTrangMay(admin);
   await doChoiBin(admin);
@@ -187,12 +166,13 @@ async function main() {
   await waitForBackfill(admin, orgs.filter((o) => o.status.shopLinked).map((o) => o.id));
   await enterCosts(admin);
   await waitForPnl(admin);
-  console.log(`✓ Demo sẵn sàng → http://localhost:3000  (mật khẩu chung: ${PW})
-    admin@digiads.vn     Super admin DigiAds — 3 khách, 4 shop
-    mod@digiads.vn       Mod DigiAds — 2 shop của 2 khách
-    owner@hoasen.vn      Chủ Hoa Sen — 2 shop
-    nhanvien@hoasen.vn   Nhân viên Hoa Sen — 1 shop, chỉ xem
-    Đồ Chơi Bin: "Đăng nhập bằng TikTok Shop" → chọn Đồ Chơi Bin`);
+  console.log(`✓ Demo sẵn sàng → http://localhost:3000 — "Đăng nhập bằng Digiads ID" (Digiads ID giả: chọn tài khoản + workspace)
+    admin@digiads.vn        Super admin DigiAds — 3 khách, 4 shop
+    mod@digiads.vn          Mod DigiAds — 2 shop của 2 khách
+    owner@hoasen.vn         Chủ workspace Mỹ Phẩm Hoa Sen — 2 shop (gói Pro)
+    nhanvien@hoasen.vn      Thành viên Hoa Sen — 1 shop, chỉ xem
+    owner@thoitrangmay.vn   Chủ Thời Trang Mây — khách do DigiAds gắn thay (dùng thử Pro)
+    owner@dochoibin.vn      Chủ Đồ Chơi Bin — chưa gắn Ads (gói Free)`);
 }
 
 main().catch((e) => {

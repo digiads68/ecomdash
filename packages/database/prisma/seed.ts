@@ -1,42 +1,32 @@
-import { randomBytes, scryptSync } from "crypto";
 import { PrismaClient } from "@prisma/client";
 
 /**
- * DigiAds platform accounts only (docs/architecture/12 §2). Client organisations are created when a seller signs in
- * with TikTok Shop, or by a DigiAds admin — shops, orders and ads then arrive through sync.
+ * DigiAds staff accounts only (docs/architecture/12 §2, §6). Nobody has a password here: people sign in with
+ * Digiads ID, and the first login with a verified email equal to one below links the account (`digiadsSub`).
+ * Client organisations come from Digiads ID workspaces (first login) or are created by a DigiAds admin.
  */
 const prisma = new PrismaClient();
 
-const hash = (pw: string) => {
-  const salt = randomBytes(16);
-  return `scrypt$${salt.toString("base64")}$${scryptSync(pw, salt, 64).toString("base64")}`;
-};
-
 async function main() {
   const production = process.env.NODE_ENV === "production" && process.env.DEMO_MODE !== "true";
-  const password = process.env.SEED_ADMIN_PASSWORD || (production ? "" : "demo12345");
-  if (!password) throw new Error("Set SEED_ADMIN_PASSWORD (min 8 characters) to create the first DigiAds super admin");
-  if (password.length < 8) throw new Error("SEED_ADMIN_PASSWORD must have at least 8 characters");
+  const adminEmail = (process.env.SEED_ADMIN_EMAIL || (production ? "" : "admin@digiads.vn")).trim().toLowerCase();
+  if (!adminEmail) throw new Error("Set SEED_ADMIN_EMAIL — the Digiads ID email of the first DigiAds super admin");
 
   const staff = [
-    { email: process.env.SEED_ADMIN_EMAIL || "admin@digiads.vn", name: "Quản trị DigiAds", platformRole: "SUPER_ADMIN" as const },
+    { email: adminEmail, name: "Quản trị DigiAds", platformRole: "SUPER_ADMIN" as const },
     ...(production ? [] : [{ email: "mod@digiads.vn", name: "Mod DigiAds", platformRole: "MOD" as const }]),
   ];
   for (const s of staff) {
     const existing = await prisma.user.findUnique({ where: { email: s.email } });
-    if (existing?.passwordHash) {
+    if (existing) {
       if (existing.platformRole !== s.platformRole) await prisma.user.update({ where: { id: existing.id }, data: { platformRole: s.platformRole } });
-      console.log(`  ${s.email} exists (${s.platformRole}) — password unchanged`);
+      console.log(`  ${s.email} exists (${s.platformRole})`);
       continue;
     }
-    await prisma.user.upsert({
-      where: { email: s.email },
-      update: { platformRole: s.platformRole, passwordHash: hash(password), status: "ACTIVE" },
-      create: { ...s, passwordHash: hash(password), status: "ACTIVE" },
-    });
-    console.log(`  ${s.email} (${s.platformRole})${production ? "" : ` — mật khẩu: ${password}`}`);
+    await prisma.user.create({ data: { ...s, status: "INVITED" } });
+    console.log(`  ${s.email} (${s.platformRole}) — đăng nhập bằng Digiads ID với email này`);
   }
-  console.log("Seeded DigiAds platform accounts");
+  console.log("Seeded DigiAds staff accounts");
 }
 
 main().finally(() => prisma.$disconnect());

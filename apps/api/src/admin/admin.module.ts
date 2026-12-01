@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Module, NotFoundException, Param, Patch, Post, UseGuards, CanActivate, ExecutionContext, Injectable } from "@nestjs/common";
 import { prisma, type PlatformRole } from "@ecomdash/database";
-import type { AdminOrgDetailDto, AdminOrgRowDto, AuditLogDto, InvitationDto, PoolDto, StaffDto } from "@ecomdash/shared";
+import type { AdminOrgDetailDto, AdminOrgRowDto, AuditLogDto, PoolDto, StaffDto } from "@ecomdash/shared";
 import { addDays, toBusinessDate } from "@ecomdash/shared";
 import { Acc } from "../common/decorators";
 import { Access, isSuperAdmin, seesAllShops } from "../access/access";
@@ -11,7 +11,8 @@ import { QueueService } from "../sync/queue.service";
 import { audit } from "../orgs/audit";
 import { initOrganization } from "../orgs/defaults";
 import { orgLinkStatus } from "../orgs/org-status";
-import { createInvitation, invitationDto, normalizeEmail, orgMembers } from "../orgs/invitations";
+import { normalizeEmail, orgMembers } from "../orgs/members";
+import { planDto, uniqueSlug } from "../orgs/defaults";
 import { n } from "../common/util";
 
 /** DigiAds SUPER_ADMIN / ADMIN only. MOD has no admin pages — they only see the shops they were given. */
@@ -58,6 +59,7 @@ class AdminController {
       const expiries = o.sellerAuthorizations.map((a) => a.refreshExpiresAt.getTime());
       return {
         id: o.id, name: o.name, owner: owner ? (owner.email ?? owner.name) : null, createdAt: o.createdAt.toISOString(),
+        pendingOwnerEmail: o.pendingOwnerEmail, digiadsLinked: !!o.digiadsOrgId, plan: planDto(o),
         status: await orgLinkStatus(o.id), shops: o.shops.map(shopBrief),
         authExpiresAt: expiries.length ? new Date(Math.min(...expiries)).toISOString() : null,
         lastRoundAt: o.syncRounds[0]?.finishedAt?.toISOString() ?? null,
@@ -71,23 +73,32 @@ class AdminController {
     return this.rows();
   }
 
-  /** Creates a client organisation for a customer who has not signed in yet, and invites its owner by e-mail. */
+  /**
+   * Creates a client organisation for a customer who has not signed in yet. When the owner later signs in with
+   * Digiads ID (verified email = ownerEmail) as owner of a workspace, that workspace is bound to this organisation.
+   */
   @Post("orgs")
   async create(@Acc() access: Access, @Body() b: { name?: string; ownerEmail?: string }) {
     const name = (b.name ?? "").trim();
     if (!name) throw new BadRequestException("Nhập tên khách hàng");
-    const slugBase = name.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "org";
-    let slug = slugBase;
-    for (let i = 2; await prisma.organization.findUnique({ where: { slug } }); i++) slug = `${slugBase}-${i}`;
-    const org = await prisma.organization.create({ data: { name, slug, plan: "PRO", createdById: access.userId } });
-    await initOrganization(org.id, b.ownerEmail ? normalizeEmail(b.ownerEmail) : null);
-    let invitation: InvitationDto | null = null;
-    if (b.ownerEmail) {
-      const me = await prisma.user.findUnique({ where: { id: access.userId } });
-      invitation = await createInvitation({ email: normalizeEmail(b.ownerEmail), organizationId: org.id, orgRole: "OWNER", invitedById: access.userId, inviterName: me?.name, orgName: name });
-    }
-    await audit({ actorId: access.userId, action: "org.created", organizationId: org.id, targetType: "Organization", targetId: org.id, meta: { name, ownerEmail: b.ownerEmail ?? null } });
-    return { id: org.id, invitation };
+    const ownerEmail = b.ownerEmail ? normalizeEmail(b.ownerEmail) : null;
+    if (ownerEmail && (await prisma.organization.findFirst({ where: { pendingOwnerEmail: ownerEmail } }))) throw new BadRequestException("Đã có khách đang chờ chủ shop với email này");
+    const org = await prisma.organization.create({ data: { name, slug: await uniqueSlug(name), plan: "STARTER", createdById: access.userId, pendingOwnerEmail: ownerEmail } });
+    await initOrganization(org.id, ownerEmail);
+    await audit({ actorId: access.userId, action: "org.created", organizationId: org.id, targetType: "Organization", targetId: org.id, meta: { name, ownerEmail } });
+    return { id: org.id, pendingOwnerEmail: ownerEmail };
+  }
+
+  /** Change who will claim an admin-created client (only before it is bound to a Digiads ID workspace). */
+  @Patch("orgs/:id")
+  async updateOrg(@Acc() access: Access, @Param("id") id: string, @Body() b: { ownerEmail?: string | null }) {
+    const org = await prisma.organization.findUnique({ where: { id } });
+    if (!org) throw new NotFoundException();
+    if (org.digiadsOrgId) throw new BadRequestException("Khách đã gắn với workspace Digiads ID — đổi chủ ở account.digiads.vn");
+    const ownerEmail = b.ownerEmail ? normalizeEmail(b.ownerEmail) : null;
+    await prisma.organization.update({ where: { id }, data: { pendingOwnerEmail: ownerEmail } });
+    await audit({ actorId: access.userId, action: "org.owner_email", organizationId: id, targetType: "Organization", targetId: id, meta: { ownerEmail } });
+    return { ok: true };
   }
 
   @Get("orgs/:id")
@@ -221,15 +232,13 @@ class AdminController {
 
   // ───── DigiAds staff ─────
   @Get("staff")
-  async staff(): Promise<{ staff: StaffDto[]; invitations: InvitationDto[]; shops: { id: string; name: string; organizationName: string }[] }> {
-    const [users, invitations, shops] = await Promise.all([
+  async staff(): Promise<{ staff: StaffDto[]; shops: { id: string; name: string; organizationName: string }[] }> {
+    const [users, shops] = await Promise.all([
       prisma.user.findMany({ where: { platformRole: { not: null } }, include: { shopAccess: { select: { shopId: true } } }, orderBy: { createdAt: "asc" } }),
-      prisma.invitation.findMany({ where: { platformRole: { not: null }, acceptedAt: null, expiresAt: { gt: new Date() } }, orderBy: { createdAt: "desc" } }),
       prisma.shop.findMany({ where: { organizationId: { not: null }, isActive: true }, include: { organization: { select: { name: true } } }, orderBy: [{ organization: { name: "asc" } }, { createdAt: "asc" }] }),
     ]);
     return {
       staff: users.map((u) => ({ id: u.id, name: u.name, email: u.email, platformRole: u.platformRole!, status: u.status, shopIds: u.shopAccess.map((s) => s.shopId), lastLoginAt: u.lastLoginAt?.toISOString() ?? null })),
-      invitations: invitations.map((i) => invitationDto(i)),
       shops: shops.map((s) => ({ id: s.id, name: s.name, organizationName: s.organization?.name ?? "" })),
     };
   }
@@ -238,6 +247,7 @@ class AdminController {
     if (role !== "MOD" && !isSuperAdmin(access)) throw new ForbiddenException("Chỉ Super admin được cấp quyền Admin");
   }
 
+  /** Adds a DigiAds staff member by email. No invitation e-mail: they sign in with Digiads ID (12 §6). */
   @Post("staff")
   async inviteStaff(@Acc() access: Access, @Body() b: { email?: string; platformRole?: PlatformRole; shopIds?: string[] }) {
     const email = normalizeEmail(b.email);
@@ -247,10 +257,14 @@ class AdminController {
     if (await prisma.user.findFirst({ where: { email, platformRole: { not: null } } })) throw new BadRequestException("Người này đã là nhân viên DigiAds");
     const shopIds = role === "MOD" ? (b.shopIds ?? []) : [];
     if (shopIds.length && (await prisma.shop.count({ where: { id: { in: shopIds } } })) !== shopIds.length) throw new BadRequestException("Shop không tồn tại");
-    const me = await prisma.user.findUnique({ where: { id: access.userId } });
-    const inv = await createInvitation({ email, platformRole: role, shopIds, invitedById: access.userId, inviterName: me?.name });
-    await audit({ actorId: access.userId, action: "staff.invited", organizationId: null, targetType: "Invitation", targetId: inv.id, meta: { email, role } });
-    return inv;
+    // The person signs in with Digiads ID using this (verified) email; the first login links the account.
+    const existing = await prisma.user.findUnique({ where: { email } });
+    const user = existing
+      ? await prisma.user.update({ where: { id: existing.id }, data: { platformRole: role } })
+      : await prisma.user.create({ data: { email, platformRole: role, status: "INVITED" } });
+    for (const shopId of shopIds) await prisma.shopAccess.upsert({ where: { userId_shopId: { userId: user.id, shopId } }, create: { userId: user.id, shopId, grantedById: access.userId }, update: {} });
+    await audit({ actorId: access.userId, action: "staff.added", organizationId: null, targetType: "User", targetId: user.id, meta: { email, role } });
+    return { id: user.id, email, platformRole: role, status: user.status };
   }
 
   /** Change role, disable / re-enable, or set the shops a MOD can see (any organisation). */
