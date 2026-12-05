@@ -29,6 +29,7 @@ pnpm demo            # migrates, seeds, builds, starts mock + api + web, connect
 ```
 
 With Docker: `cp .env.example .env && docker compose --profile demo up --build`.
+Production (`https://ecomdash.digiads.vn`, one VM + Cloudflare Tunnel, real credentials in the gitignored `.env.real`): `docs/deploy-production.md`.
 Check the machine first: `pnpm doctor`. Reset demo data: `pnpm demo:reset`. Access matrix against the running API: `pnpm check:access`. Details: `docs/architecture/08-local-dev.md`.
 
 ## Tests

@@ -1,0 +1,56 @@
+# EcomDash production on one server (docs/deploy-production.md):
+#   docker compose -f docker-compose.prod.yml --env-file .env.real up -d --build
+# Nothing listens on a public port: Cloudflare Tunnel (cloudflared) brings https://ecomdash.digiads.vn in,
+# "/api/*" → api:4000, everything else → web:3000 (routes set on the tunnel in the Cloudflare dashboard).
+x-app: &app
+  image: ecomdash-app:prod
+  env_file: .env.real
+  restart: unless-stopped
+  logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment: { POSTGRES_USER: ecomdash, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.real}", POSTGRES_DB: ecomdash }
+    volumes: [pg_data:/var/lib/postgresql/data, ./.local/backups:/backups]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U ecomdash"], interval: 5s, timeout: 5s, retries: 20 }
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # BullMQ needs keys kept: noeviction; AOF for durability of queued jobs.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD in .env.real}"]
+    volumes: [redis_data:/data]
+    healthcheck: { test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep PONG"], interval: 5s, timeout: 5s, retries: 20 }
+    environment: { REDIS_PASSWORD: "${REDIS_PASSWORD}" }
+
+  api:
+    <<: *app
+    build:
+      context: .
+      args: { NEXT_PUBLIC_API_URL: "${NEXT_PUBLIC_API_URL}", NEXT_PUBLIC_DEMO_MODE: "false" }
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    working_dir: /app
+    # Migrations are forward-compatible (docs 12 §7); the seed only creates the first DigiAds super admin.
+    command: ["sh", "-c", "pnpm --filter @ecomdash/database db:migrate && pnpm --filter @ecomdash/database db:seed && cd apps/api && node dist/main"]
+    healthcheck: { test: ["CMD", "curl", "-sf", "http://localhost:4000/api/health"], interval: 10s, timeout: 5s, retries: 30 }
+
+  web:
+    <<: *app
+    depends_on: [api]
+    working_dir: /app/apps/web
+    command: ["sh", "-c", "NODE_ENV=production npx next start -p 3000"]
+
+  cloudflared:
+    image: cloudflare/cloudflared:2024.12.2
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment: { TUNNEL_TOKEN: "${CLOUDFLARE_TUNNEL_TOKEN:?set CLOUDFLARE_TUNNEL_TOKEN in .env.real}" }
+    depends_on: [web, api]
+
+volumes:
+  pg_data:
+  redis_data:

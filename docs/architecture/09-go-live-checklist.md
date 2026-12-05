@@ -19,6 +19,7 @@
 - [ ] Lấy `app_id`, `secret`.
 
 ## 2. Cấu hình
+- [ ] Dựng server theo `docs/deploy-production.md` (VM + Docker + Cloudflare Tunnel, cấu hình `.env.real`).
 - [ ] `DEMO_MODE=false`, `NEXT_PUBLIC_DEMO_MODE=false`; đặt `ENCRYPTION_KEY`, `STATE_JWT_SECRET`, `PII_SALT` thật.
 - [ ] Đăng ký client EcomDash với Digiads ID (`docs/digiads-id-registration.md`): redirect, back-channel, webhook, product `ecomdash` + các gói; đặt `DIGIADS_*` (issuer `https://account.digiads.vn`).
 - [ ] Seed Super admin đầu tiên: `SEED_ADMIN_EMAIL` = email Digiads ID → `pnpm db:seed`; người đó đăng nhập bằng Digiads ID rồi thêm Admin/Mod ở `/admin/staff`.

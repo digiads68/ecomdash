@@ -148,7 +148,7 @@ EcomDash là **app con (relying party)**, client kiểu `confidential` có backe
   (đăng xuất toàn hệ). **Back-Channel Logout** `POST /api/auth/digiads/backchannel-logout` (`logout_token`, `typ=logout+jwt`): có `sid` → huỷ phiên đó; chỉ `sub` → huỷ mọi phiên.
 - Phiên EcomDash: cookie `ecomdash_session` (httpOnly, SameSite=Lax, Secure khi https), DB lưu SHA-256, `SESSION_DAYS` (30). EcomDash không giữ refresh token của
   người dùng; thay đổi quyền đến qua webhook/back-channel. Script có thể gửi `Authorization: Bearer <token phiên>`.
-- Web: `middleware.ts` chuyển về `/login` khi không có cookie; `fetch` dùng `credentials: "include"`; 401 → `/login?next=…`. **Production đặt web và API cùng site**.
+- Web: `middleware.ts` chuyển về `/login` khi không có cookie; `fetch` dùng `credentials: "include"`; 401 → `/login?next=…`. **Production chạy web và API trên cùng domain** `ecomdash.digiads.vn` (API ở `/api`, xem `docs/deploy-production.md`).
 - Không còn: mật khẩu EcomDash, "Đăng nhập bằng TikTok Shop", lời mời/`/invite`, Stripe. Migration `20261201000000_digiads_id` xoá các phiên cũ.
 
 **Cấu hình** (`.env`): `DIGIADS_ISSUER`, `DIGIADS_CLIENT_ID`, `DIGIADS_CLIENT_SECRET`, `DIGIADS_WEBHOOK_SECRET`, `DIGIADS_PRODUCT=ecomdash`, `DIGIADS_PLAN_MAP`,
