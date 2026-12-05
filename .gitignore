@@ -13,3 +13,5 @@ dump.rdb
 node_modules
 tsconfig.tsbuildinfo
 venv
+.env.*
+!.env.example
